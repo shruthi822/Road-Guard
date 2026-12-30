@@ -3,7 +3,7 @@ let me=null,complaints=[],overview={};
 const views=["dashboard","report","complaints","departments","community","feedback","notifications"];
 const statuses=["Submitted","Under Review","Assigned","Work in Progress","Resolved – Awaiting Citizen Verification","Partially Resolved","Reopened","Closed"];
 function toast(t){const x=$("#toast");x.textContent=t;x.classList.add("show");setTimeout(()=>x.classList.remove("show"),3000)}
-async function api(url,opts={}){const r=await fetch(url,{credentials:"same-origin",...opts});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed");return d}
+async function api(url,opts={}){return window.roadGuardApi(url,opts)}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function showView(v){views.forEach(x=>$("#"+x+"View").classList.toggle("hidden",x!==v));$$(".nav").forEach(b=>b.classList.toggle("active",b.dataset.view===v));$("#pageTitle").textContent=({dashboard:"Overview",report:"Report an issue",complaints:me.role==="municipal"?"All complaints":"My complaints",departments:"Department work",community:"Community feed",feedback:me.role==="municipal"?"Citizen feedback":"My feedback",notifications:"Notifications"})[v];if(v==="complaints"&&me.role==="municipal"){$("#municipalFilters").classList.remove("hidden");$("#complaintsEyebrow").textContent="MUNICIPAL CASE REGISTER";$("#complaintsHeading").textContent="All citizen complaints";$("#complaintsSub").textContent="Review reports, inspect locations and assign repair responsibility."}else{$("#municipalFilters").classList.add("hidden")}refresh()}
 function authMode(mode){$("#loginForm").classList.toggle("hidden",mode!=="login");$("#registerForm").classList.toggle("hidden",mode!=="register");$$(".tab").forEach(b=>b.classList.toggle("selected",b.dataset.auth===mode));$("#authMessage").textContent=""}
@@ -40,7 +40,7 @@ function complaintCard(c){
  const loc=c.location_text?'<p>⌖ '+esc(c.location_text)+'</p>':"";
  const feedback=c.feedback?.length?'<p>Latest feedback: '+esc(c.feedback[c.feedback.length-1].outcome)+'</p>':"";
  const actions=municipal?'<button class="secondary" data-manage="'+esc(c.public_id)+'">Upload before / after proof</button>':(c.status.includes("Awaiting Citizen")?'<button class="secondary" data-verify="'+esc(c.public_id)+'">Verify repair</button>':"");
- const media=(c.media||[]).map(m=>'<a target="_blank" rel="noopener" href="/uploads/'+encodeURIComponent(m.filename)+'">'+(m.stage==="after"?"After-repair proof":m.stage==="before"?"Before-repair proof":"Citizen evidence")+'</a>').join(" · ");
+ const media=(c.media||[]).map(m=>'<a target="_blank" rel="noopener" href="'+esc(m.url||"#")+'">'+(m.stage==="after"?"After-repair proof":m.stage==="before"?"Before-repair proof":"Citizen evidence")+'</a>').join(" · ");
  return '<article class="complaint case-card"><div class="case-main"><h4>'+esc(c.title)+' <span class="case-id">· '+esc(c.public_id)+'</span></h4><p>'+esc(c.category)+' · '+esc(c.department||"Unassigned")+' · '+new Date(c.created_at).toLocaleString()+'</p>'+who+loc+feedback+(media?'<p>'+media+'</p>':"")+'</div><div class="case-actions"><span class="badge '+esc(c.severity)+'">'+esc(c.severity)+'</span><span class="badge">'+esc(c.status)+'</span>'+actions+'</div></article>';
 }
 function renderComplaints(){const html=complaints.length?complaints.map(complaintCard).join(""):'<div class="empty">No complaints match this view.</div>';$("#recentList").innerHTML=html;$("#allList").innerHTML=html;bindCaseButtons()}
