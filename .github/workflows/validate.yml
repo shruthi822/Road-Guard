@@ -1,12 +1,17 @@
 name: Validate RoadGuard
 on:
+  workflow_dispatch:
   push:
     branches: [main, supabase-migration]
   pull_request:
     branches: [main]
+concurrency:
+  group: roadguard-validation-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   syntax:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
