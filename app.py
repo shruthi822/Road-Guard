@@ -2,6 +2,7 @@ import os, sqlite3, uuid
 from pathlib import Path
 from datetime import datetime
 from functools import wraps
+from contextlib import contextmanager
 from flask import Flask, request, jsonify, session, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -17,8 +18,20 @@ CATEGORIES = ["Road damage", "Drainage blockage", "Streetlight problems", "Garba
 DEPARTMENTS = {"Road damage":"Roads and Engineering","Drainage blockage":"Drainage Department","Streetlight problems":"Electrical Department","Garbage accumulation":"Sanitation Department","Stray dog-related issues":"Animal Control","Damaged electric poles":"Electrical Department","Sanitation issues":"Sanitation Department","Water leakage":"Water Supply Department","Other civic issues":"General Civic Services"}
 STATUSES = ["Submitted","Under Review","Assigned","Work in Progress","Resolved – Awaiting Citizen Verification","Partially Resolved","Reopened","Closed"]
 def stamp(): return datetime.utcnow().isoformat(timespec="seconds")+"Z"
+@contextmanager
 def connect():
-    c=sqlite3.connect(DB_PATH); c.row_factory=sqlite3.Row; c.execute("PRAGMA foreign_keys=ON"); return c
+    c = sqlite3.connect(DB_PATH, timeout=30)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA busy_timeout=30000")
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 def init_db():
     with connect() as c:
         c.executescript("""
@@ -43,8 +56,12 @@ def require(role_name=None):
             return fn(*a,**k)
         return inner
     return deco
-def notify(uid,message):
-    with connect() as c: c.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)",(uid,message,stamp()))
+def notify(uid, message, c=None):
+    if c is not None:
+        c.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)", (uid, message, stamp()))
+    else:
+        with connect() as db_conn:
+            db_conn.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)", (uid, message, stamp()))
 def pack(c,r):
     d=dict(r); d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
     d["history"]=[dict(x) for x in c.execute("SELECT status,note,created_at FROM history WHERE complaint_id=? ORDER BY id",(r["id"],))]
@@ -97,7 +114,8 @@ def create_complaint():
             ext=f.filename.rsplit(".",1)[-1].lower() if "." in f.filename else ""
             if ext not in {"png","jpg","jpeg","webp","mp4","mov","webm"}: continue
             name=uuid.uuid4().hex+"."+ext; f.save(UPLOAD_DIR/name); c.execute("INSERT INTO media(complaint_id,filename,kind) VALUES(?,?,?)",(cid,name,"video" if ext in {"mp4","mov","webm"} else "image"))
-        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1"): notify(m["id"],f"New complaint {pid} ({sev})")
+        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1").fetchall():
+            notify(m["id"], f"New complaint {pid} ({sev})", c)
     return jsonify(complaint_id=pid),201
 @app.get("/api/complaints")
 @require()
@@ -123,7 +141,7 @@ def update(pid):
         cat=d.get("category",r["category"]); cat=cat if cat in CATEGORIES else r["category"]
         c.execute("UPDATE complaints SET status=?,category=?,department=?,assignee=?,updated_at=? WHERE id=?",(status,cat,d.get("department",DEPARTMENTS[cat]),d.get("assignee",r["assignee"]),stamp(),r["id"]))
         c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,d.get("note","Updated by municipal team"),session["uid"],stamp()))
-        notify(r["user_id"],f"Complaint {pid} updated: {status}")
+        notify(r["user_id"], f"Complaint {pid} updated: {status}", c)
     return jsonify(ok=True)
 @app.post("/api/complaints/<pid>/resolution")
 @require("municipal")
@@ -138,7 +156,7 @@ def resolve(pid):
             name=uuid.uuid4().hex+"."+ext; f.save(UPLOAD_DIR/name); c.execute("INSERT INTO media(complaint_id,filename,kind,stage) VALUES(?,?,?,'resolution')",(r["id"],name,"video" if ext in {"mp4","mov","webm"} else "image"))
         c.execute("UPDATE complaints SET status='Resolved – Awaiting Citizen Verification',updated_at=? WHERE id=?",(stamp(),r["id"]))
         c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],"Resolved – Awaiting Citizen Verification",d.get("description","Repair work completed"),session["uid"],stamp()))
-        notify(r["user_id"],f"Resolution proof uploaded for {pid}")
+        notify(r["user_id"], f"Resolution proof uploaded for {pid}", c)
     return jsonify(ok=True)
 @app.post("/api/complaints/<pid>/feedback")
 @require("citizen")
@@ -153,7 +171,8 @@ def feedback(pid):
         c.execute("INSERT INTO feedback(complaint_id,user_id,outcome,note,created_at) VALUES(?,?,?,?,?)",(r["id"],session["uid"],outcome,d.get("note",""),stamp()))
         c.execute("UPDATE complaints SET status=?,updated_at=? WHERE id=?",(status,stamp(),r["id"]))
         c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,outcome,session["uid"],stamp()))
-        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1"): notify(m["id"],f"{pid}: citizen feedback {outcome}")
+        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1").fetchall():
+            notify(m["id"], f"{pid}: citizen feedback {outcome}", c)
     return jsonify(status=status)
 @app.get("/api/stats")
 @require("municipal")
