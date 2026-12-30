@@ -14,8 +14,42 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 app = Flask(__name__, static_folder="static")
 app.secret_key = os.getenv("SECRET_KEY", "replace-this-before-deployment")
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
-CATEGORIES = ["Road damage", "Drainage blockage", "Streetlight problems", "Garbage accumulation", "Stray dog-related issues", "Damaged electric poles", "Sanitation issues", "Water leakage", "Other civic issues"]
-DEPARTMENTS = {"Road damage":"Roads and Engineering","Drainage blockage":"Drainage Department","Streetlight problems":"Electrical Department","Garbage accumulation":"Sanitation Department","Stray dog-related issues":"Animal Control","Damaged electric poles":"Electrical Department","Sanitation issues":"Sanitation Department","Water leakage":"Water Supply Department","Other civic issues":"General Civic Services"}
+CATEGORIES = ["Potholes", "Road cracks and damaged roads", "Footpath and sidewalk damage", "Drainage blockage", "Waterlogging and flooding", "Garbage dumping", "Overflowing public bins", "Streetlight failure", "Exposed wires and electrical hazards", "Damaged electric poles", "Water pipeline leakage", "Sewage overflow", "Public toilet and sanitation", "Stray animal issues", "Fallen trees and blocked roads", "Traffic signal damage", "Other civic issues"]
+DEPARTMENTS = {
+    "Potholes":"Roads and Engineering", "Road cracks and damaged roads":"Roads and Engineering",
+    "Footpath and sidewalk damage":"Roads and Engineering", "Drainage blockage":"Drainage Department",
+    "Waterlogging and flooding":"Drainage Department", "Garbage dumping":"Solid Waste Management",
+    "Overflowing public bins":"Solid Waste Management", "Streetlight failure":"Electrical Department",
+    "Exposed wires and electrical hazards":"Electrical Department", "Damaged electric poles":"Electrical Department",
+    "Water pipeline leakage":"Water Supply Department", "Sewage overflow":"Sewerage Department",
+    "Public toilet and sanitation":"Public Health and Sanitation", "Stray animal issues":"Veterinary / Animal Control",
+    "Fallen trees and blocked roads":"Horticulture and Disaster Response", "Traffic signal damage":"Traffic Engineering",
+    "Other civic issues":"General Civic Services"
+}
+CLASSIFICATION_RULES = [
+    ("Potholes", ["pothole", "crater", "deep hole", "road hole"]),
+    ("Road cracks and damaged roads", ["road crack", "broken road", "damaged road", "road surface", "uneven road"]),
+    ("Footpath and sidewalk damage", ["footpath", "sidewalk", "pavement", "pedestrian path"]),
+    ("Drainage blockage", ["blocked drain", "drain blocked", "clogged drain", "drainage blockage", "manhole blocked"]),
+    ("Waterlogging and flooding", ["waterlogging", "water logging", "flooded", "flooding", "stagnant water"]),
+    ("Garbage dumping", ["garbage", "trash", "waste dumped", "rubbish", "litter"]),
+    ("Overflowing public bins", ["overflowing bin", "bin overflow", "dustbin full", "garbage bin"]),
+    ("Streetlight failure", ["streetlight", "street light", "lamp post light", "no light", "dark street"]),
+    ("Exposed wires and electrical hazards", ["exposed wire", "hanging wire", "electric wire", "live wire", "sparking"]),
+    ("Damaged electric poles", ["electric pole", "power pole", "leaning pole", "broken pole"]),
+    ("Water pipeline leakage", ["water leak", "pipe leak", "pipeline leak", "burst pipe"]),
+    ("Sewage overflow", ["sewage", "sewer overflow", "drain overflow", "sewer leak"]),
+    ("Public toilet and sanitation", ["public toilet", "community toilet", "toilet dirty", "urinal"]),
+    ("Stray animal issues", ["stray dog", "stray cattle", "street dog", "animal bite", "stray animal"]),
+    ("Fallen trees and blocked roads", ["fallen tree", "tree fallen", "tree blocking", "branch fallen"]),
+    ("Traffic signal damage", ["traffic signal", "signal not working", "traffic light"])
+]
+def classify_issue(title, description):
+    text = (str(title or "") + " " + str(description or "")).lower()
+    for category, keywords in CLASSIFICATION_RULES:
+        if any(word in text for word in keywords):
+            return {"category": category, "department": DEPARTMENTS[category], "method": "keyword_triage", "needs_review": True}
+    return {"category": "Other civic issues", "department": DEPARTMENTS["Other civic issues"], "method": "manual_review", "needs_review": True}
 STATUSES = ["Submitted","Under Review","Assigned","Work in Progress","Resolved – Awaiting Citizen Verification","Partially Resolved","Reopened","Closed"]
 def stamp(): return datetime.utcnow().isoformat(timespec="seconds")+"Z"
 @contextmanager
@@ -99,14 +133,18 @@ def me(): return jsonify(user=dict(user()))
 @app.post("/api/classify")
 @require("citizen")
 def classify():
-    return jsonify(mode="demo_fallback",category=None,confidence=None,message="No trained AI model is configured. Please select the issue category manually.")
+    d=request.get_json(silent=True) or {}
+    result=classify_issue(d.get("title",""),d.get("description",""))
+    return jsonify(**result, message="Automatic text triage suggestion. Municipal staff should review the category before dispatch.")
 @app.post("/api/complaints")
 @require("citizen")
 def create_complaint():
     d=request.form; title=d.get("title","").strip(); desc=d.get("description","").strip()
     if not title or not desc: return jsonify(error="Title and description required"),400
-    cat=d.get("category","Other civic issues"); sev=d.get("severity","Medium")
-    if cat not in CATEGORIES or sev not in ("Low","Medium","High","Critical"): return jsonify(error="Invalid category or severity"),400
+    cat=d.get("category","Auto detect"); sev=d.get("severity","Medium")
+    if cat=="Auto detect" or cat not in CATEGORIES:
+        triage=classify_issue(title,desc); cat=triage["category"]
+    if sev not in ("Low","Medium","High","Critical"): return jsonify(error="Invalid severity"),400
     try: lat=float(d["latitude"]) if d.get("latitude") else None; lon=float(d["longitude"]) if d.get("longitude") else None
     except ValueError: return jsonify(error="Invalid coordinates"),400
     pid="RG-"+datetime.utcnow().strftime("%y%m%d")+"-"+uuid.uuid4().hex[:6].upper(); ts=stamp()
