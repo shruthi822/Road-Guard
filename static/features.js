@@ -120,7 +120,7 @@
   async function loadCommunityFeed() {
     try {
       const data = await api("/api/community/feed"), posts = data.complaints || [];
-      const mediaUrl = m => "/uploads/" + encodeURIComponent(m.filename);
+      const mediaUrl = m => m.url;
       const mediaHtml = m => m.kind === "video"
         ? '<video class="community-media" controls preload="metadata" src="'+mediaUrl(m)+'"></video>'
         : '<img class="community-media" loading="lazy" src="'+mediaUrl(m)+'" alt="Municipal repair evidence">';
