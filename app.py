@@ -63,7 +63,10 @@ def notify(uid, message, c=None):
         with connect() as db_conn:
             db_conn.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)", (uid, message, stamp()))
 def pack(c,r):
-    d=dict(r); d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
+    d=dict(r)
+    citizen=c.execute("SELECT name,email,phone,city,address FROM users WHERE id=?",(r["user_id"],)).fetchone()
+    d["citizen"]=dict(citizen) if citizen else {}
+    d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
     d["history"]=[dict(x) for x in c.execute("SELECT status,note,created_at FROM history WHERE complaint_id=? ORDER BY id",(r["id"],))]
     d["feedback"]=[dict(x) for x in c.execute("SELECT outcome,note,created_at FROM feedback WHERE complaint_id=? ORDER BY id",(r["id"],))]
     return d
@@ -180,6 +183,15 @@ def stats():
     with connect() as c:
         counts={s:c.execute("SELECT COUNT(*) n FROM complaints WHERE status=?",(s,)).fetchone()["n"] for s in STATUSES}
         return jsonify(total=c.execute("SELECT COUNT(*) n FROM complaints").fetchone()["n"],counts=counts)
+@app.get("/api/municipal/overview")
+@require("municipal")
+def municipal_overview():
+    with connect() as c:
+        by_department=[dict(x) for x in c.execute("SELECT COALESCE(department,'Unassigned') AS department, COUNT(*) AS total, SUM(CASE WHEN status='Closed' THEN 1 ELSE 0 END) AS closed, SUM(CASE WHEN status IN ('Submitted','Under Review','Reopened') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status='Work in Progress' THEN 1 ELSE 0 END) AS in_progress FROM complaints GROUP BY department ORDER BY total DESC")]
+        by_locality=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(location_text,''),'Location not specified') AS locality, COUNT(*) AS total FROM complaints GROUP BY locality ORDER BY total DESC LIMIT 12")]
+        feedback=[dict(x) for x in c.execute("SELECT f.outcome,f.note,f.created_at,co.public_id,co.title,co.location_text,u.name AS citizen_name,co.department FROM feedback f JOIN complaints co ON co.id=f.complaint_id JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 100")]
+        outcomes={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM feedback GROUP BY outcome")}
+        return jsonify(by_department=by_department,by_locality=by_locality,feedback=feedback,feedback_totals=outcomes)
 @app.get("/api/notifications")
 @require()
 def notifications():
