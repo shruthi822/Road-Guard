@@ -1,0 +1,25 @@
+name: Validate RoadGuard
+on:
+  push:
+    branches: [main, supabase-migration]
+  pull_request:
+    branches: [main]
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check static/supabase-client.js
+          node --check static/supabase-api.js
+          node --check static/app.js
+          node --check static/features.js
+      - name: Check retained Flask files compile
+        run: python -m py_compile app.py seed_demo.py
