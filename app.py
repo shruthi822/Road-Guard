@@ -234,6 +234,69 @@ def feedback(pid):
         for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1").fetchall():
             notify(m["id"], f"{pid}: citizen feedback {outcome}", c)
     return jsonify(status=status)
+@app.get("/api/community/feed")
+@require("citizen")
+def community_feed():
+    with connect() as c:
+        u=c.execute("SELECT city FROM users WHERE id=?",(session["uid"],)).fetchone()
+        rows=c.execute("""SELECT co.* FROM complaints co JOIN users owner ON owner.id=co.user_id
+            WHERE lower(trim(owner.city))=lower(trim(?))
+            AND EXISTS(SELECT 1 FROM media m WHERE m.complaint_id=co.id AND m.stage='after')
+            ORDER BY co.updated_at DESC LIMIT 100""",(u["city"],)).fetchall()
+        result=[]
+        for r in rows:
+            item=pack(c,r)
+            item["media"]=[dict(x) for x in c.execute("SELECT id,filename,kind,stage FROM media WHERE complaint_id=? ORDER BY id",(r["id"],))]
+            for m in item["media"]:
+                m["comments"]=[dict(x) for x in c.execute("SELECT mc.id,mc.comment,mc.created_at,u.name AS author,u.role FROM media_comments mc JOIN users u ON u.id=mc.user_id WHERE mc.media_id=? ORDER BY mc.id",(m["id"],))]
+                m["reaction_counts"]={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM media_reactions WHERE media_id=? GROUP BY outcome",(m["id"],))}
+                mine=c.execute("SELECT outcome FROM media_reactions WHERE media_id=? AND user_id=?",(m["id"],session["uid"])).fetchone()
+                m["my_reaction"]=mine["outcome"] if mine else None
+            result.append(item)
+    return jsonify(complaints=result)
+def community_media_access(c, media_id, uid):
+    return c.execute("""SELECT m.stage,owner.city AS owner_city,viewer.city AS viewer_city
+        FROM media m JOIN complaints co ON co.id=m.complaint_id
+        JOIN users owner ON owner.id=co.user_id JOIN users viewer ON viewer.id=?
+        WHERE m.id=?""",(uid,media_id)).fetchone()
+@app.get("/api/media/<int:media_id>/comments")
+@require()
+def list_media_comments(media_id):
+    u=user()
+    with connect() as c:
+        m=community_media_access(c,media_id,u["id"])
+        if not m or (u["role"]=="citizen" and (m["stage"]!="after" or m["owner_city"].strip().lower()!=m["viewer_city"].strip().lower())): return jsonify(error="Not found"),404
+        rows=c.execute("SELECT mc.id,mc.comment,mc.created_at,u.name AS author,u.role FROM media_comments mc JOIN users u ON u.id=mc.user_id WHERE mc.media_id=? ORDER BY mc.id",(media_id,)).fetchall()
+    return jsonify(comments=[dict(x) for x in rows])
+@app.post("/api/media/<int:media_id>/comments")
+@require("citizen")
+def add_media_comment(media_id):
+    d=request.get_json(silent=True) or {}
+    comment=str(d.get("comment","")).strip()
+    if not comment or len(comment)>1000: return jsonify(error="Comment must contain 1 to 1000 characters"),400
+    with connect() as c:
+        m=community_media_access(c,media_id,session["uid"])
+        if not m or m["stage"]!="after" or m["owner_city"].strip().lower()!=m["viewer_city"].strip().lower(): return jsonify(error="This post is not available in your city"),404
+        cur=c.execute("INSERT INTO media_comments(media_id,user_id,comment,created_at) VALUES(?,?,?,?)",(media_id,session["uid"],comment,stamp()))
+        owner=c.execute("SELECT co.user_id,co.public_id FROM media m JOIN complaints co ON co.id=m.complaint_id WHERE m.id=?",(media_id,)).fetchone()
+        if owner["user_id"]!=session["uid"]: notify(owner["user_id"],f"New community comment on complaint {owner['public_id']}.",c)
+        row=c.execute("SELECT mc.id,mc.comment,mc.created_at,u.name AS author,u.role FROM media_comments mc JOIN users u ON u.id=mc.user_id WHERE mc.id=?",(cur.lastrowid,)).fetchone()
+    return jsonify(comment=dict(row)),201
+@app.post("/api/media/<int:media_id>/reaction")
+@require("citizen")
+def react_to_media(media_id):
+    d=request.get_json(silent=True) or {}
+    outcome=d.get("outcome")
+    if outcome not in ("Completely Solved","Partially Solved","Not Solved"): return jsonify(error="Invalid reaction"),400
+    with connect() as c:
+        m=community_media_access(c,media_id,session["uid"])
+        if not m or m["stage"]!="after" or m["owner_city"].strip().lower()!=m["viewer_city"].strip().lower(): return jsonify(error="This post is not available in your city"),404
+        c.execute("""INSERT INTO media_reactions(media_id,user_id,outcome,created_at,updated_at) VALUES(?,?,?,?,?)
+            ON CONFLICT(media_id,user_id) DO UPDATE SET outcome=excluded.outcome,updated_at=excluded.updated_at""",(media_id,session["uid"],outcome,stamp(),stamp()))
+        owner=c.execute("SELECT co.user_id,co.public_id FROM media m JOIN complaints co ON co.id=m.complaint_id WHERE m.id=?",(media_id,)).fetchone()
+        if owner["user_id"]!=session["uid"]: notify(owner["user_id"],f"A citizen reacted to the repair proof for {owner['public_id']}.",c)
+        counts={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM media_reactions WHERE media_id=? GROUP BY outcome",(media_id,))}
+    return jsonify(ok=True,my_reaction=outcome,reaction_counts=counts)
 @app.get("/api/stats")
 @require("municipal")
 def stats():
