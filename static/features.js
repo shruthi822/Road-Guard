@@ -2,9 +2,9 @@
   const $f = (s) => document.querySelector(s);
   const escf = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const dict = {
-    en:{overview:"Overview",report:"Report an issue",mine:"My complaints",all:"All complaints",departments:"Department work",feedback:"Citizen feedback",myfeedback:"My feedback",notifications:"Notifications",signout:"Sign out",newreport:"New report",reporttitle:"Report a civic issue",reporthelp:"Share clear details so the right municipal team can respond.",feedbacktitle:"How was the repair?",markread:"Mark all as read",submitfeedback:"Submit feedback",comments:"Comments",solved:"Completely solved",partial:"Partially solved",not:"Not solved"},
-    te:{overview:"అవలోకనం",report:"సమస్యను నివేదించండి",mine:"నా ఫిర్యాదులు",all:"అన్ని ఫిర్యాదులు",departments:"శాఖల పనులు",feedback:"పౌరుల అభిప్రాయాలు",myfeedback:"నా అభిప్రాయం",notifications:"నోటిఫికేషన్లు",signout:"సైన్ అవుట్",newreport:"కొత్త ఫిర్యాదు",reporttitle:"పౌర సమస్యను నివేదించండి",reporthelp:"సంబంధిత మున్సిపల్ శాఖ స్పందించేందుకు వివరాలు ఇవ్వండి.",feedbacktitle:"పరిష్కారం ఎలా ఉంది?",markread:"అన్నీ చదివినట్లు గుర్తించండి",submitfeedback:"అభిప్రాయం పంపండి",comments:"వ్యాఖ్యలు",solved:"పూర్తిగా పరిష్కరించబడింది",partial:"పాక్షికంగా పరిష్కరించబడింది",not:"పరిష్కారం కాలేదు"},
-    hi:{overview:"अवलोकन",report:"समस्या दर्ज करें",mine:"मेरी शिकायतें",all:"सभी शिकायतें",departments:"विभागीय कार्य",feedback:"नागरिक प्रतिक्रिया",myfeedback:"मेरी प्रतिक्रिया",notifications:"सूचनाएँ",signout:"साइन आउट",newreport:"नई शिकायत",reporttitle:"नागरिक समस्या दर्ज करें",reporthelp:"संबंधित नगर निगम विभाग को कार्रवाई करने के लिए विवरण दें।",feedbacktitle:"मरम्मत कैसी रही?",markread:"सभी को पढ़ा हुआ मानें",submitfeedback:"प्रतिक्रिया भेजें",comments:"टिप्पणियाँ",solved:"पूरी तरह हल",partial:"आंशिक रूप से हल",not:"हल नहीं हुआ"}
+    en:{overview:"Overview",report:"Report an issue",mine:"My complaints",all:"All complaints",departments:"Department work",feedback:"Citizen feedback",myfeedback:"My feedback",community:"Community feed",notifications:"Notifications",signout:"Sign out",newreport:"New report",reporttitle:"Report a civic issue",reporthelp:"Share clear details so the right municipal team can respond.",feedbacktitle:"How was the repair?",markread:"Mark all as read",submitfeedback:"Submit feedback",comments:"Comments",solved:"Completely solved",partial:"Partially solved",not:"Not solved"},
+    te:{overview:"అవలోకనం",report:"సమస్యను నివేదించండి",mine:"నా ఫిర్యాదులు",all:"అన్ని ఫిర్యాదులు",departments:"శాఖల పనులు",feedback:"పౌరుల అభిప్రాయాలు",myfeedback:"నా అభిప్రాయం",community:"కమ్యూనిటీ ఫీడ్",notifications:"నోటిఫికేషన్లు",signout:"సైన్ అవుట్",newreport:"కొత్త ఫిర్యాదు",reporttitle:"పౌర సమస్యను నివేదించండి",reporthelp:"సంబంధిత మున్సిపల్ శాఖ స్పందించేందుకు వివరాలు ఇవ్వండి.",feedbacktitle:"పరిష్కారం ఎలా ఉంది?",markread:"అన్నీ చదివినట్లు గుర్తించండి",submitfeedback:"అభిప్రాయం పంపండి",comments:"వ్యాఖ్యలు",solved:"పూర్తిగా పరిష్కరించబడింది",partial:"పాక్షికంగా పరిష్కరించబడింది",not:"పరిష్కారం కాలేదు"},
+    hi:{overview:"अवलोकन",report:"समस्या दर्ज करें",mine:"मेरी शिकायतें",all:"सभी शिकायतें",departments:"विभागीय कार्य",feedback:"नागरिक प्रतिक्रिया",myfeedback:"मेरी प्रतिक्रिया",community:"सामुदायिक फ़ीड",notifications:"सूचनाएँ",signout:"साइन आउट",newreport:"नई शिकायत",reporttitle:"नागरिक समस्या दर्ज करें",reporthelp:"संबंधित नगर निगम विभाग को कार्रवाई करने के लिए विवरण दें।",feedbacktitle:"मरम्मत कैसी रही?",markread:"सभी को पढ़ा हुआ मानें",submitfeedback:"प्रतिक्रिया भेजें",comments:"टिप्पणियाँ",solved:"पूरी तरह हल",partial:"आंशिक रूप से हल",not:"हल नहीं हुआ"}
   };
   window.roadGuardApplyLanguage = function(lang) {
     const t = dict[lang] || dict.en;
@@ -15,14 +15,15 @@
     set('[data-view="complaints"] .citizen-nav', t.mine);
     set('[data-view="complaints"] .municipal-nav', t.all);
     set('[data-view="departments"] span', t.departments);
+    set('[data-view="community"] span', t.community);
     set('[data-view="feedback"] .citizen-nav', t.myfeedback);
     set('[data-view="feedback"] .municipal-nav', t.feedback);
     const notificationLabel = $f('[data-view="notifications"] span'); if (notificationLabel && notificationLabel.firstChild) notificationLabel.firstChild.nodeValue = t.notifications + ' ';
     set("#logout", "↪ " + t.signout); set("#headerLogout", "↪ " + t.signout);
     set("#markAllRead", t.markread); set("#feedbackModal h2", t.feedbacktitle);
     set("#reportView h2", t.reporttitle); set("#reportView .section-intro p", t.reporthelp);
-    const active = ["dashboard","report","complaints","departments","feedback","notifications"].find(v => !$f("#"+v+"View").classList.contains("hidden"));
-    const titles = {dashboard:t.overview,report:t.report,complaints:me?.role==="municipal"?t.all:t.mine,departments:t.departments,feedback:me?.role==="municipal"?t.feedback:t.myfeedback,notifications:t.notifications};
+    const active = ["dashboard","report","complaints","departments","community","feedback","notifications"].find(v => !$f("#"+v+"View").classList.contains("hidden"));
+    const titles = {dashboard:t.overview,report:t.report,complaints:me?.role==="municipal"?t.all:t.mine,departments:t.departments,community:t.community,feedback:me?.role==="municipal"?t.feedback:t.myfeedback,notifications:t.notifications};
     if (active) set("#pageTitle", titles[active]);
   };
   async function loadNotifications() {
@@ -104,4 +105,49 @@
   });
   observer.observe($f("#appView"), {attributes:true,attributeFilter:["class"]});
   setInterval(() => { if (me) loadNotifications(); }, 30000);
+  async function loadCommunityFeed() {
+    try {
+      const data = await api("/api/community/feed"), posts = data.complaints || [];
+      const mediaUrl = m => "/uploads/" + encodeURIComponent(m.filename);
+      const mediaHtml = m => m.kind === "video"
+        ? '<video class="community-media" controls preload="metadata" src="'+mediaUrl(m)+'"></video>'
+        : '<img class="community-media" loading="lazy" src="'+mediaUrl(m)+'" alt="Municipal repair evidence">';
+      $f("#communityList").innerHTML = posts.length ? posts.map(post => {
+        const before = (post.media||[]).filter(m=>m.stage==="before");
+        const after = (post.media||[]).filter(m=>m.stage==="after");
+        const proof = after.map(m => {
+          const counts=m.reaction_counts||{},mine=m.my_reaction||"";
+          const comments=(m.comments||[]).map(c=>'<div class="community-comment"><b>'+escf(c.author)+'</b><span>'+escf(c.comment)+'</span><small>'+new Date(c.created_at).toLocaleString()+'</small></div>').join("");
+          return '<div class="proof-card" data-media-id="'+m.id+'"><div class="proof-media-grid">'+before.map(b=>'<div><small>Before repair</small>'+mediaHtml(b)+'</div>').join("")+'<div><small>After repair</small>'+mediaHtml(m)+'</div></div><div class="reaction-row">'+
+            ['Completely Solved','Partially Solved','Not Solved'].map((v,i)=>'<button type="button" class="reaction-button '+(mine===v?'selected':'')+'" data-reaction="'+v+'" data-media="'+m.id+'">'+['✓','◐','✕'][i]+' '+v+' <b>'+(counts[v]||0)+'</b></button>').join("")+
+            '</div><div class="community-comments">'+comments+'</div><form class="community-comment-form" data-media="'+m.id+'"><input name="comment" maxlength="1000" required placeholder="Write a comment about this repair..."><button class="primary">Comment</button></form></div>';
+        }).join("");
+        return '<article class="community-post"><div class="community-post-head"><div class="municipal-avatar">MC</div><div><b>Municipal Corporation · Official repair update</b><small>'+escf(post.department||"Municipal department")+' · '+escf(post.location_text||post.citizen?.city||"Locality not specified")+'</small></div><span class="badge Closed">'+escf(post.status)+'</span></div><h3>'+escf(post.title)+'</h3><p class="community-description">'+escf(post.description)+'</p><div class="community-meta">'+escf(post.category)+' · '+escf(post.public_id)+'</div>'+proof+'</article>';
+      }).join("") : '<div class="empty">No municipal repair proofs have been published in your city yet.</div>';
+    } catch (e) { toast(e.message); }
+  }
+  document.addEventListener("click", async event => {
+    const button=event.target.closest("[data-reaction][data-media]");
+    if(!button)return;
+    const id=button.dataset.media,outcome=button.dataset.reaction;
+    try {
+      await api("/api/media/"+id+"/reaction",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({outcome})});
+      loadCommunityFeed();
+    } catch(e) { toast(e.message); }
+  });
+  document.addEventListener("submit", async event => {
+    const form=event.target.closest(".community-comment-form");
+    if(!form)return;
+    event.preventDefault();
+    const id=form.dataset.media,comment=new FormData(form).get("comment");
+    try {
+      await api("/api/media/"+id+"/comments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({comment})});
+      form.reset(); loadCommunityFeed();
+    } catch(e) { toast(e.message); }
+  });
+  document.addEventListener("click", event => {
+    const nav=event.target.closest('[data-view="community"]');
+    if(nav && me?.role==="citizen") setTimeout(loadCommunityFeed,0);
+  });
+
 })();
