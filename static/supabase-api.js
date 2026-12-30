@@ -68,8 +68,6 @@ async function api(url,opts={}){
   const public_id="RG-"+new Date().toISOString().slice(2,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
   const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity,latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
   if(error)throw error;
-  const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
-  if(historyError)throw historyError;
   for(const file of files){const p=c.id+"/original/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
   return {complaint_id:public_id};
  }
@@ -86,8 +84,6 @@ async function api(url,opts={}){
    const status="Resolved – Awaiting Citizen Verification";
    const {error:statusError}=await sb.from("complaints").update({status,updated_at:new Date().toISOString()}).eq("id",c.id);
    if(statusError)throw statusError;
-   const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description")||"Repair proof uploaded",actor_id:me.id});
-   if(historyError)throw historyError;
   }
   return {ok:true,uploaded,stage};
  }
@@ -97,8 +93,7 @@ async function api(url,opts={}){
   if(!["Completely Solved","Partially Solved","Not Solved"].includes(json.outcome))throw Error("Choose a valid feedback outcome.");
   const status=json.outcome==="Completely Solved"?"Closed":"Reopened";
   const {error:e}=await sb.from("feedback").insert({complaint_id:c.id,user_id:me.id,outcome:json.outcome,note:String(json.note||"").trim()});if(e)throw e;
-  const {error:statusError}=await sb.from("complaints").update({status,updated_at:new Date().toISOString()}).eq("id",c.id);if(statusError)throw statusError;
-  const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status,note:json.outcome,actor_id:me.id});if(historyError)throw historyError;return {status};
+  return {status};
  }
  if(path==="/api/stats"){const {data,error}=await sb.from("complaints").select("status");if(error)throw error;const counts={};for(const x of data)counts[x.status]=(counts[x.status]||0)+1;return {total:data.length,counts};}
  if(path==="/api/municipal/overview"){
