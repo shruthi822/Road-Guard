@@ -87,6 +87,7 @@
     if (nav && me?.role === "citizen") setTimeout(loadCitizenFeedback, 0);
     const notificationNav = event.target.closest('[data-view="notifications"]');
     if (notificationNav) setTimeout(loadNotifications, 0);
+    if (nav && me?.role === "municipal") setTimeout(loadMunicipalDiscussion, 0);
   });
   const originalShowApp = showApp;
   window.addEventListener("load", () => {
@@ -105,6 +106,17 @@
   });
   observer.observe($f("#appView"), {attributes:true,attributeFilter:["class"]});
   setInterval(() => { if (me) loadNotifications(); }, 30000);
+  async function loadMunicipalDiscussion() {
+    try {
+      const data=await api("/api/municipal/overview");
+      const comments=data.discussion||[], reactions=data.reaction_posts||[];
+      const section='<div class="section-head"><div><div class="eyebrow">COMMUNITY RESPONSE</div><h3>Comments on municipal repair proof</h3></div></div>'+
+        (comments.length?comments.map(c=>'<article class="complaint"><div><h4>'+escf(c.title)+' · '+escf(c.public_id)+'</h4><p>'+escf(c.citizen_name)+' · '+escf(c.location_text||"Location not specified")+'</p><p>'+escf(c.comment)+'</p></div><small>'+new Date(c.created_at).toLocaleString()+'</small></article>').join(""):'<div class="empty">No comments on repair proof yet.</div>')+
+        '<div class="section-head"><div><div class="eyebrow">CITIZEN REACTIONS</div><h3>Repair verification sentiment</h3></div></div>'+
+        (reactions.length?reactions.map(r=>'<article class="complaint"><div><h4>'+escf(r.title)+' · '+escf(r.public_id)+'</h4><p>Completely solved: '+Number(r.completely_solved||0)+' · Partially solved: '+Number(r.partially_solved||0)+' · Not solved: '+Number(r.not_solved||0)+'</p></div></article>').join(""):'<div class="empty">No citizen reactions yet.</div>');
+      $f("#feedbackList").insertAdjacentHTML("beforeend",section);
+    } catch(e) { toast(e.message); }
+  }
   async function loadCommunityFeed() {
     try {
       const data = await api("/api/community/feed"), posts = data.complaints || [];
