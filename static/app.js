@@ -10,6 +10,7 @@ function authMode(mode){$("#loginForm").classList.toggle("hidden",mode!=="login"
 function showApp(){
  $("#authView").classList.add("hidden");$("#appView").classList.remove("hidden");$("#logout").classList.remove("hidden");
  $("#userLabel").textContent=me.name+" · "+(me.role==="municipal"?"Municipal Corporation":"Citizen");
+ $("#headerLogout").classList.remove("hidden");
  $("#welcomeTitle").textContent=me.role==="municipal"?"Municipal operations overview":"Welcome, "+me.name.split(" ")[0]+".";
  $$(".citizen-nav").forEach(x=>x.classList.toggle("hidden",me.role!=="citizen"));
  $$(".municipal-nav").forEach(x=>x.classList.toggle("hidden",me.role!=="municipal"));
@@ -53,7 +54,21 @@ async function verify(id){const outcome=prompt("Citizen repair verification — 
 $$(".nav").forEach(b=>b.onclick=()=>showView(b.dataset.view));$$("[data-go]").forEach(b=>b.onclick=()=>showView(b.dataset.go));$$(".tab").forEach(b=>b.onclick=()=>authMode(b.dataset.auth));
 $("#loginForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});me=d.user;showApp()}catch(x){$("#authMessage").textContent=x.message}};
 $("#registerForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});$("#authMessage").textContent=d.message;authMode("login")}catch(x){$("#authMessage").textContent=x.message}};
-$("#logout").onclick=async()=>{await api("/api/logout",{method:"POST"});me=null;$("#appView").classList.add("hidden");$("#authView").classList.remove("hidden");$("#logout").classList.add("hidden");authMode("login")};
+async function signOut(){try{await api("/api/logout",{method:"POST"})}finally{me=null;$("#appView").classList.add("hidden");$("#authView").classList.remove("hidden");$("#logout").classList.add("hidden");$("#headerLogout").classList.add("hidden");authMode("login");$("#loginForm").reset();toast("Signed out successfully")}}
+$("#logout").onclick=signOut;
+$("#headerLogout").onclick=signOut;
+async function classifyCurrentIssue(){
+ const title=$('[name=title]').value.trim(),description=$('[name=description]').value.trim();
+ if(!title&&!description)return;
+ try{
+  const d=await api("/api/classify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,description})});
+  $("#triageResult").textContent="Suggested: "+d.category+" → "+d.department+" (municipal review required)";
+  if($("#category").value==="Auto detect")$("#triageResult").textContent+=" · will be used when submitted";
+ }catch(e){$("#triageResult").textContent="Automatic triage unavailable. Select a category manually."}
+}
+$('[name=title]').addEventListener("blur",classifyCurrentIssue);
+$('[name=description]').addEventListener("blur",classifyCurrentIssue);
+$("#category").addEventListener("change",()=>{if($("#category").value==="Auto detect")classifyCurrentIssue();else $("#triageResult").textContent="Selected category: "+$("#category").value});
 $("#locate").onclick=()=>{if(!navigator.geolocation){$("#locationState").textContent="GPS unavailable; enter a landmark instead.";return}$("#locationState").textContent="Requesting GPS permission…";navigator.geolocation.getCurrentPosition(p=>{$('[name=latitude]').value=p.coords.latitude;$('[name=longitude]').value=p.coords.longitude;$("#locationState").textContent="Location captured: "+p.coords.latitude.toFixed(5)+", "+p.coords.longitude.toFixed(5)},()=>$("#locationState").textContent="Location unavailable. You can still submit with a landmark.")};
 $("#reportForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/complaints",{method:"POST",body:new FormData(e.target)});$("#reportMessage").textContent="Submitted: "+d.complaint_id;e.target.reset();toast("Complaint submitted");showView("complaints")}catch(x){$("#reportMessage").textContent=x.message}};
 $("#manageForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),id=f.get("public_id");try{await api("/api/complaints/"+id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({department:f.get("department"),assignee:f.get("assignee"),status:f.get("status"),note:f.get("note")})});toast("Department assignment updated");closeManage();refresh()}catch(x){toast(x.message)}};
