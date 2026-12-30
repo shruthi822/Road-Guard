@@ -1,0 +1,91 @@
+/* RoadGuard Supabase data adapter. Keeps the existing UI's API contract while removing Flask. */
+const sb = window.roadGuardSupabase;
+const departments = {
+  "Potholes":"Roads & Engineering","Road cracks and damaged roads":"Roads & Engineering",
+  "Footpath and sidewalk damage":"Roads & Engineering","Drainage blockage":"Drainage",
+  "Waterlogging and flooding":"Drainage","Garbage dumping":"Sanitation",
+  "Overflowing public bins":"Sanitation","Streetlight failure":"Electrical",
+  "Exposed wires and electrical hazards":"Electrical","Damaged electric poles":"Electrical",
+  "Water pipeline leakage":"Water Supply","Sewage overflow":"Sanitation",
+  "Public toilet and sanitation":"Sanitation","Stray animal issues":"Public Health",
+  "Fallen trees and blocked roads":"Parks & Roads","Traffic signal damage":"Traffic",
+  "Other civic issues":"General"
+};
+const triage = (title="",description="") => {
+  const s=(title+" "+description).toLowerCase();
+  const terms=[["Potholes",/pothole|road hole/],["Drainage blockage",/drain|sewer|sewage/],["Waterlogging and flooding",/flood|waterlog/],["Garbage dumping",/garbage|trash|dump/],["Streetlight failure",/street.?light|lamp/],["Water pipeline leakage",/pipe|water leak/],["Fallen trees and blocked roads",/fallen tree|tree fell/]];
+  const category=(terms.find(x=>x[1].test(s))||["Other civic issues"])[0];
+  return {category,department:departments[category]};
+};
+const profile=async()=>{const {data:{user},error}=await sb.auth.getUser();if(error||!user)throw Error("Please sign in.");const {data,error:e}=await sb.from("profiles").select("*").eq("id",user.id).single();if(e)throw e;if(data.role==="municipal"&&!data.approved)throw Error("Municipal account awaiting administrator approval.");return {id:user.id,name:data.full_name,role:data.role,city:data.city,preferred_language:data.preferred_language,email:data.email};};
+const signed=async path=>{const {data,error}=await sb.storage.from("complaint-proofs").createSignedUrl(path,3600);if(error)throw error;return data.signedUrl;};
+async function packComplaint(row){
+ const [{data:owner},{data:media},{data:feedback}] = await Promise.all([
+  sb.from("profiles").select("full_name,city").eq("id",row.user_id).maybeSingle(),
+  sb.from("complaint_media").select("*").eq("complaint_id",row.id).order("created_at"),
+  sb.from("feedback").select("*").eq("complaint_id",row.id).order("created_at")
+ ]);
+ const items=await Promise.all((media||[]).map(async m=>({id:m.id,filename:m.storage_path,stage:m.stage,kind:m.kind,url:await signed(m.storage_path)})));
+ return {...row,citizen:{name:owner?.full_name,city:owner?.city},media:items,feedback:feedback||[]};
+}
+async function api(url,opts={}){
+ const method=(opts.method||"GET").toUpperCase(), body=opts.body, json=opts.headers?.["Content-Type"]==="application/json"?JSON.parse(body||"{}"):null;
+ const path=url.split("?")[0], query=new URLSearchParams(url.split("?")[1]||"");
+ if(path==="/api/login"){
+  const identity=json.identity||"",{data,error}=await sb.auth.signInWithPassword({email:identity,password:json.password});
+  if(error)throw error;const p=await profile();return {user:p};
+ }
+ if(path==="/api/register"){
+  const {data,error}=await sb.auth.signUp({email:json.email,password:json.password,options:{data:{full_name:json.name,phone:json.phone,username:json.username,city:json.city,address:json.address,role:json.role}}});
+  if(error)throw error;
+  if(json.role==="municipal")return {message:"Municipal registration submitted. An administrator must approve this account before sign-in."};
+  return {message:"Account created. Check your email if email confirmation is enabled, then sign in."};
+ }
+ if(path==="/api/me")return {user:await profile()};
+ if(path==="/api/logout"){const {error}=await sb.auth.signOut();if(error)throw error;return {ok:true};}
+ if(path==="/api/classify")return triage(json.title,json.description);
+ if(path==="/api/complaints"&&method==="GET"){
+  const me=await profile();let q=sb.from("complaints").select("*").order("created_at",{ascending:false});
+  if(me.role==="municipal"){if(query.get("status"))q=q.eq("status",query.get("status"));if(query.get("severity"))q=q.eq("severity",query.get("severity"));if(query.get("category"))q=q.eq("category",query.get("category"));if(query.get("search"))q=q.or("public_id.ilike.%"+query.get("search")+"%,title.ilike.%"+query.get("search")+"%,location_text.ilike.%"+query.get("search")+"%");}
+  const {data,error}=await q;if(error)throw error;return {complaints:await Promise.all((data||[]).map(packComplaint))};
+ }
+ if(path==="/api/complaints"&&method==="POST"){
+  const me=await profile(),f=body, title=f.get("title").trim(),description=f.get("description").trim();
+  const t=triage(title,description),category=f.get("category")==="Auto detect"?t.category:f.get("category");
+  const public_id="RG-"+new Date().toISOString().slice(2,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
+  const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity:f.get("severity"),latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
+  if(error)throw error;
+  await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
+  for(const file of f.getAll("media"))if(file?.size){const p=me.id+"/"+c.id+"/original/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
+  return {complaint_id:public_id};
+ }
+ if(path.startsWith("/api/complaints/")&&path.endsWith("/resolution")&&method==="POST"){
+  const me=await profile(),pid=path.split("/")[3],f=body,stage=f.get("stage"),{data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).single();if(error)throw error;
+  let uploaded=0;for(const file of f.getAll("media"))if(file?.size){const p=me.id+"/"+c.id+"/"+stage+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file);if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage});if(m)throw m;uploaded++;}
+  if(!uploaded)throw Error("Upload at least one supported image or video.");
+  if(stage==="after"){const status="Resolved – Awaiting Citizen Verification";await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description"),actor_id:me.id});await sb.from("notifications").insert({user_id:c.user_id,message:"Municipal repair proof uploaded for "+pid+". Please verify the repair."});}
+  return {ok:true,uploaded,stage};
+ }
+ if(path.startsWith("/api/complaints/")&&path.endsWith("/feedback")&&method==="POST"){
+  const me=await profile(),pid=path.split("/")[3],{data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).eq("user_id",me.id).single();if(error)throw error;
+  if(c.status!=="Resolved – Awaiting Citizen Verification")throw Error("Complaint is not awaiting verification.");
+  const status=json.outcome==="Completely Solved"?"Closed":"Reopened";
+  const {error:e}=await sb.from("feedback").insert({complaint_id:c.id,user_id:me.id,outcome:json.outcome,note:json.note||""});if(e)throw e;
+  await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:json.outcome,actor_id:me.id});return {status};
+ }
+ if(path==="/api/stats"){const {data,error}=await sb.from("complaints").select("status");if(error)throw error;const counts={};for(const x of data)counts[x.status]=(counts[x.status]||0)+1;return {total:data.length,counts};}
+ if(path==="/api/municipal/overview"){
+  const [{data:cs,error},{data:fs},{data:ps}] = await Promise.all([sb.from("complaints").select("*"),sb.from("feedback").select("*,complaints(public_id,title,location_text,department),profiles(full_name)"),sb.from("profiles").select("city").eq("id",(await profile()).id).single()]);if(error)throw error;
+  const by={};for(const c of cs){const k=c.department||"Unassigned";by[k]??={department:k,total:0,closed:0,pending:0,in_progress:0};by[k].total++;if(c.status==="Closed")by[k].closed++;if(["Submitted","Under Review","Reopened"].includes(c.status))by[k].pending++;if(c.status==="Work in Progress")by[k].in_progress++;}
+  const feedback=(fs||[]).map(f=>({outcome:f.outcome,note:f.note,created_at:f.created_at,public_id:f.complaints?.public_id,title:f.complaints?.title,location_text:f.complaints?.location_text,citizen_name:f.profiles?.full_name,department:f.complaints?.department}));
+  const totals={};feedback.forEach(f=>totals[f.outcome]=(totals[f.outcome]||0)+1);
+  return {by_department:Object.values(by),feedback,feedback_totals:totals,by_locality:[],discussion:[],reaction_posts:[]};
+ }
+ if(path==="/api/notifications"){const me=await profile(),{data,error}=await sb.from("notifications").select("*").eq("user_id",me.id).order("created_at",{ascending:false}).limit(50);if(error)throw error;return {notifications:(data||[]).map(n=>({...n,read:n.is_read})),unread:(data||[]).filter(n=>!n.is_read).length};}
+ if(path==="/api/notifications/read"){const me=await profile();const {error}=await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false);if(error)throw error;return {ok:true};}
+ if(path==="/api/preferences"){const me=await profile();const {error}=await sb.from("profiles").update({preferred_language:json.language}).eq("id",me.id);if(error)throw error;return {language:json.language};}
+ if(path==="/api/my-feedback"){const me=await profile(),{data,error}=await sb.from("feedback").select("*,complaints(public_id,title)").eq("user_id",me.id).order("created_at",{ascending:false});if(error)throw error;return {feedback:(data||[]).map(f=>({...f,public_id:f.complaints?.public_id,title:f.complaints?.title}))};}
+ if(path==="/api/community/feed")return {complaints:[]};
+ throw Error("This feature is not yet migrated: "+path);
+}
+window.roadGuardApi=api;
