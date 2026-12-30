@@ -194,17 +194,30 @@ def update(pid):
 @require("municipal")
 def resolve(pid):
     d=request.form
+    stage=d.get("stage","after")
+    if stage not in ("before","after"): return jsonify(error="Invalid evidence stage"),400
+    files=[f for f in request.files.getlist("media") if f and f.filename]
+    if not files: return jsonify(error="Upload at least one photo or video"),400
+    saved=0
     with connect() as c:
         r=c.execute("SELECT * FROM complaints WHERE public_id=?",(pid,)).fetchone()
         if not r: return jsonify(error="Not found"),404
-        for f in request.files.getlist("media"):
+        for f in files:
             ext=f.filename.rsplit(".",1)[-1].lower() if "." in f.filename else ""
             if ext not in {"png","jpg","jpeg","webp","mp4","mov","webm"}: continue
-            name=uuid.uuid4().hex+"."+ext; f.save(UPLOAD_DIR/name); c.execute("INSERT INTO media(complaint_id,filename,kind,stage) VALUES(?,?,?,'resolution')",(r["id"],name,"video" if ext in {"mp4","mov","webm"} else "image"))
-        c.execute("UPDATE complaints SET status='Resolved – Awaiting Citizen Verification',updated_at=? WHERE id=?",(stamp(),r["id"]))
-        c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],"Resolved – Awaiting Citizen Verification",d.get("description","Repair work completed"),session["uid"],stamp()))
-        notify(r["user_id"], f"Resolution proof uploaded for {pid}", c)
-    return jsonify(ok=True)
+            name=uuid.uuid4().hex+"."+ext
+            f.save(UPLOAD_DIR/name)
+            c.execute("INSERT INTO media(complaint_id,filename,kind,stage) VALUES(?,?,?,?)",(r["id"],name,"video" if ext in {"mp4","mov","webm"} else "image",stage))
+            saved+=1
+        if not saved: return jsonify(error="No supported image or video was uploaded"),400
+        if stage=="after":
+            status="Resolved – Awaiting Citizen Verification"
+            c.execute("UPDATE complaints SET status=?,updated_at=? WHERE id=?",(status,stamp(),r["id"]))
+            c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,d.get("description","Repair work completed"),session["uid"],stamp()))
+            notify(r["user_id"], f"Municipal repair proof uploaded for {pid}. Please review the photos or video and share your feedback.", c)
+        else:
+            notify(r["user_id"], f"Municipal team uploaded before-repair evidence for {pid}.", c)
+    return jsonify(ok=True,uploaded=saved,stage=stage)
 @app.post("/api/complaints/<pid>/feedback")
 @require("citizen")
 def feedback(pid):
