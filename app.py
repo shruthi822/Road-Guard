@@ -280,6 +280,8 @@ def add_media_comment(media_id):
         cur=c.execute("INSERT INTO media_comments(media_id,user_id,comment,created_at) VALUES(?,?,?,?)",(media_id,session["uid"],comment,stamp()))
         owner=c.execute("SELECT co.user_id,co.public_id FROM media m JOIN complaints co ON co.id=m.complaint_id WHERE m.id=?",(media_id,)).fetchone()
         if owner["user_id"]!=session["uid"]: notify(owner["user_id"],f"New community comment on complaint {owner['public_id']}.",c)
+        municipal_ids=c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1 AND lower(trim(city))=lower(trim(?))",(m["owner_city"],)).fetchall()
+        for officer in municipal_ids: notify(officer["id"],f"New citizen comment on repair proof {owner['public_id']}.",c)
         row=c.execute("SELECT mc.id,mc.comment,mc.created_at,u.name AS author,u.role FROM media_comments mc JOIN users u ON u.id=mc.user_id WHERE mc.id=?",(cur.lastrowid,)).fetchone()
     return jsonify(comment=dict(row)),201
 @app.post("/api/media/<int:media_id>/reaction")
@@ -295,6 +297,8 @@ def react_to_media(media_id):
             ON CONFLICT(media_id,user_id) DO UPDATE SET outcome=excluded.outcome,updated_at=excluded.updated_at""",(media_id,session["uid"],outcome,stamp(),stamp()))
         owner=c.execute("SELECT co.user_id,co.public_id FROM media m JOIN complaints co ON co.id=m.complaint_id WHERE m.id=?",(media_id,)).fetchone()
         if owner["user_id"]!=session["uid"]: notify(owner["user_id"],f"A citizen reacted to the repair proof for {owner['public_id']}.",c)
+        municipal_ids=c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1 AND lower(trim(city))=lower(trim(?))",(m["owner_city"],)).fetchall()
+        for officer in municipal_ids: notify(officer["id"],f"New citizen reaction on repair proof {owner['public_id']}.",c)
         counts={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM media_reactions WHERE media_id=? GROUP BY outcome",(media_id,))}
     return jsonify(ok=True,my_reaction=outcome,reaction_counts=counts)
 @app.get("/api/stats")
@@ -311,7 +315,21 @@ def municipal_overview():
         by_locality=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(location_text,''),'Location not specified') AS locality, COUNT(*) AS total FROM complaints GROUP BY locality ORDER BY total DESC LIMIT 12")]
         feedback=[dict(x) for x in c.execute("SELECT f.outcome,f.note,f.created_at,co.public_id,co.title,co.location_text,u.name AS citizen_name,co.department FROM feedback f JOIN complaints co ON co.id=f.complaint_id JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 100")]
         outcomes={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM feedback GROUP BY outcome")}
-        return jsonify(by_department=by_department,by_locality=by_locality,feedback=feedback,feedback_totals=outcomes)
+        municipal_city=c.execute("SELECT city FROM users WHERE id=?",(session["uid"],)).fetchone()["city"]
+        discussion=[dict(x) for x in c.execute("""SELECT mc.comment,mc.created_at,u.name AS citizen_name,co.public_id,co.title,co.location_text
+            FROM media_comments mc JOIN media m ON m.id=mc.media_id JOIN complaints co ON co.id=m.complaint_id
+            JOIN users owner ON owner.id=co.user_id JOIN users u ON u.id=mc.user_id
+            WHERE m.stage='after' AND lower(trim(owner.city))=lower(trim(?))
+            ORDER BY mc.id DESC LIMIT 100""",(municipal_city,))]
+        reaction_posts=[dict(x) for x in c.execute("""SELECT co.public_id,co.title,m.id AS media_id,
+            SUM(CASE WHEN mr.outcome='Completely Solved' THEN 1 ELSE 0 END) AS completely_solved,
+            SUM(CASE WHEN mr.outcome='Partially Solved' THEN 1 ELSE 0 END) AS partially_solved,
+            SUM(CASE WHEN mr.outcome='Not Solved' THEN 1 ELSE 0 END) AS not_solved
+            FROM media m JOIN complaints co ON co.id=m.complaint_id JOIN users owner ON owner.id=co.user_id
+            LEFT JOIN media_reactions mr ON mr.media_id=m.id
+            WHERE m.stage='after' AND lower(trim(owner.city))=lower(trim(?))
+            GROUP BY co.public_id,co.title,m.id ORDER BY co.updated_at DESC LIMIT 100""",(municipal_city,))]
+        return jsonify(by_department=by_department,by_locality=by_locality,feedback=feedback,feedback_totals=outcomes,discussion=discussion,reaction_posts=reaction_posts)
 @app.get("/api/notifications")
 @require()
 def notifications():
