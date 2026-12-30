@@ -34,7 +34,7 @@ The current Supabase project has the schema, RLS, helper functions, triggers, an
 
 **Migration provenance note:** the initial schema and the first city-access/security migrations were applied to the hosted project before the migration files were added to this branch. Their SQL source is not yet present in this repository. Therefore this folder is not currently a complete fresh-project bootstrap history. Do not point a brand-new Supabase project at these incremental files and assume they create the entire database. Preserve the hosted project's existing schema; a complete baseline snapshot must be added before treating this repository as a reproducible fresh install.
 
-Municipal registrations are created as pending (`approved = false`). An authorised project administrator must approve them in the Supabase dashboard/SQL editor after verifying the organisation and city. Never expose an approval endpoint to ordinary browser users.
+Authorization helper functions used by RLS are stored in the non-API `private` schema; authenticated users receive only the schema/function privileges needed for policy evaluation. Keep `private` out of Supabase's exposed API schemas. The Security Advisor security findings were rechecked after this change and returned no findings.\n\nMunicipal registrations are created as pending (`approved = false`). An authorised project administrator must approve them in the Supabase dashboard/SQL editor after verifying the organisation and city. Never expose an approval endpoint to ordinary browser users.
 
 ## Complaint lifecycle
 
