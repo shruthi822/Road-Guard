@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS media_select_scoped ON public.complaint_media;
