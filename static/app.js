@@ -8,7 +8,7 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function showView(v){views.forEach(x=>$("#"+x+"View").classList.toggle("hidden",x!==v));$$(".nav").forEach(b=>b.classList.toggle("active",b.dataset.view===v));$("#pageTitle").textContent=({dashboard:"Overview",report:"Report an issue",complaints:me.role==="municipal"?"All complaints":"My complaints",departments:"Department work",feedback:me.role==="municipal"?"Citizen feedback":"My feedback",notifications:"Notifications"})[v];if(v==="complaints"&&me.role==="municipal"){$("#municipalFilters").classList.remove("hidden");$("#complaintsEyebrow").textContent="MUNICIPAL CASE REGISTER";$("#complaintsHeading").textContent="All citizen complaints";$("#complaintsSub").textContent="Review reports, inspect locations and assign repair responsibility."}else{$("#municipalFilters").classList.add("hidden")}refresh()}
 function authMode(mode){$("#loginForm").classList.toggle("hidden",mode!=="login");$("#registerForm").classList.toggle("hidden",mode!=="register");$$(".tab").forEach(b=>b.classList.toggle("selected",b.dataset.auth===mode));$("#authMessage").textContent=""}
 function showApp(){
- $("#authView").classList.add("hidden");$("#appView").classList.remove("hidden");$("#logout").classList.remove("hidden");
+ $("#authView").classList.add("hidden");$("#appView").classList.remove("hidden");$("#logout").classList.remove("hidden");$("#notificationNav").classList.remove("hidden");
  $("#userLabel").textContent=me.name+" · "+(me.role==="municipal"?"Municipal Corporation":"Citizen");
  $("#headerLogout").classList.remove("hidden");
  $("#welcomeTitle").textContent=me.role==="municipal"?"Municipal operations overview":"Welcome, "+me.name.split(" ")[0]+".";
@@ -54,7 +54,7 @@ async function verify(id){const outcome=prompt("Citizen repair verification — 
 $$(".nav").forEach(b=>b.onclick=()=>showView(b.dataset.view));$$("[data-go]").forEach(b=>b.onclick=()=>showView(b.dataset.go));$$(".tab").forEach(b=>b.onclick=()=>authMode(b.dataset.auth));
 $("#loginForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});me=d.user;showApp()}catch(x){$("#authMessage").textContent=x.message}};
 $("#registerForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});$("#authMessage").textContent=d.message;authMode("login")}catch(x){$("#authMessage").textContent=x.message}};
-async function signOut(){try{await api("/api/logout",{method:"POST"})}finally{me=null;$("#appView").classList.add("hidden");$("#authView").classList.remove("hidden");$("#logout").classList.add("hidden");$("#headerLogout").classList.add("hidden");authMode("login");$("#loginForm").reset();toast("Signed out successfully")}}
+async function signOut(){try{await api("/api/logout",{method:"POST"})}finally{me=null;$("#appView").classList.add("hidden");$("#authView").classList.remove("hidden");$("#logout").classList.add("hidden");$("#headerLogout").classList.add("hidden");$("#notificationNav").classList.add("hidden");authMode("login");$("#loginForm").reset();toast("Signed out successfully")}}
 $("#logout").onclick=signOut;
 $("#headerLogout").onclick=signOut;
 async function classifyCurrentIssue(){
