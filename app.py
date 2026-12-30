@@ -359,7 +359,7 @@ def media(name):
             WHERE m.filename=?""",(safe_name,)).fetchone()
         if not row: return jsonify(error="File not found"),404
         if u["role"]=="citizen" and row["user_id"]!=u["id"]:
-            if row["stage"]!="after" or row["owner_city"].strip().lower()!=u["city"].strip().lower(): return jsonify(error="Forbidden"),403
+            if row["stage"] not in ("before","after") or row["owner_city"].strip().lower()!=u["city"].strip().lower(): return jsonify(error="Forbidden"),403
     return send_from_directory(UPLOAD_DIR,safe_name)
 @app.errorhandler(413)
 def too_large(e): return jsonify(error="Upload too large (30 MB maximum)"),413
