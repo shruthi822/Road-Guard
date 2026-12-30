@@ -56,14 +56,14 @@ async function api(url,opts={}){
   const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity:f.get("severity"),latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
   if(error)throw error;
   await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
-  for(const file of f.getAll("media"))if(file?.size){const p=me.id+"/"+c.id+"/original/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
+  for(const file of f.getAll("media"))if(file?.size){const p=c.id+"/original/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
   return {complaint_id:public_id};
  }
  if(path.startsWith("/api/complaints/")&&path.endsWith("/resolution")&&method==="POST"){
   const me=await profile(),pid=path.split("/")[3],f=body,stage=f.get("stage"),{data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).single();if(error)throw error;
-  let uploaded=0;for(const file of f.getAll("media"))if(file?.size){const p=me.id+"/"+c.id+"/"+stage+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file);if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage});if(m)throw m;uploaded++;}
+  let uploaded=0;for(const file of f.getAll("media"))if(file?.size){const p=c.id+"/"+stage+"/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file);if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage});if(m)throw m;uploaded++;}
   if(!uploaded)throw Error("Upload at least one supported image or video.");
-  if(stage==="after"){const status="Resolved – Awaiting Citizen Verification";await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description"),actor_id:me.id});await sb.from("notifications").insert({user_id:c.user_id,message:"Municipal repair proof uploaded for "+pid+". Please verify the repair."});}
+  if(stage==="after"){const status="Resolved – Awaiting Citizen Verification";await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description"),actor_id:me.id});}
   return {ok:true,uploaded,stage};
  }
  if(path.startsWith("/api/complaints/")&&path.endsWith("/feedback")&&method==="POST"){
@@ -85,7 +85,47 @@ async function api(url,opts={}){
  if(path==="/api/notifications/read"){const me=await profile();const {error}=await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false);if(error)throw error;return {ok:true};}
  if(path==="/api/preferences"){const me=await profile();const {error}=await sb.from("profiles").update({preferred_language:json.language}).eq("id",me.id);if(error)throw error;return {language:json.language};}
  if(path==="/api/my-feedback"){const me=await profile(),{data,error}=await sb.from("feedback").select("*,complaints(public_id,title)").eq("user_id",me.id).order("created_at",{ascending:false});if(error)throw error;return {feedback:(data||[]).map(f=>({...f,public_id:f.complaints?.public_id,title:f.complaints?.title}))};}
- if(path==="/api/community/feed")return {complaints:[]};
+ if(path==="/api/community/feed"){
+  const me=await profile();
+  const {data:rows,error}=await sb.from("complaints").select("*").order("updated_at",{ascending:false}).limit(100);
+  if(error)throw error;
+  const published=[];
+  for(const c of rows||[]){
+   const {data:media,error:meErr}=await sb.from("complaint_media").select("*").eq("complaint_id",c.id).in("stage",["before","after"]).order("created_at");
+   if(meErr)throw meErr;
+   const after=(media||[]).filter(m=>m.stage==="after");
+   if(!after.length)continue;
+   const [{data:owner},{data:allReactions,error:re},{data:allComments,error:ce}]=await Promise.all([
+    sb.from("profiles").select("full_name,city").eq("id",c.user_id).maybeSingle(),
+    sb.from("media_reactions").select("media_id,outcome,user_id").in("media_id",after.map(m=>m.id)),
+    sb.from("media_comments").select("id,media_id,user_id,comment,created_at").in("media_id",after.map(m=>m.id)).order("created_at")
+   ]);
+   if(re)throw re;if(ce)throw ce;
+   const authorIds=[...new Set((allComments||[]).map(x=>x.user_id))];
+   const {data:authors,error:ae}=authorIds.length?await sb.from("profiles").select("id,full_name").in("id",authorIds):{data:[],error:null};
+   if(ae)throw ae;
+   const names=new Map((authors||[]).map(x=>[x.id,x.full_name]));
+   const before=(media||[]).filter(m=>m.stage==="before");
+   const toItem=async m=>({id:m.id,filename:m.storage_path,stage:m.stage,kind:m.kind,url:await signed(m.storage_path),
+    reaction_counts:(allReactions||[]).filter(x=>x.media_id===m.id).reduce((o,x)=>(o[x.outcome]=(o[x.outcome]||0)+1,o),{}),
+    my_reaction:(allReactions||[]).find(x=>x.media_id===m.id&&x.user_id===me.id)?.outcome||"",
+    comments:(allComments||[]).filter(x=>x.media_id===m.id).map(x=>({...x,author:names.get(x.user_id)||"Citizen"}))});
+   published.push({...c,citizen:{name:owner?.full_name,city:owner?.city},media:await Promise.all([...before,...after].map(toItem))});
+  }
+  return {complaints:published};
+ }
+ if(path.startsWith("/api/media/")&&path.endsWith("/reaction")&&method==="POST"){
+  const me=await profile(),id=path.split("/")[3],outcome=json.outcome;
+  if(!["Completely Solved","Partially Solved","Not Solved"].includes(outcome))throw Error("Choose a valid reaction.");
+  const {error}=await sb.from("media_reactions").upsert({media_id:id,user_id:me.id,outcome,updated_at:new Date().toISOString()},{onConflict:"media_id,user_id"});
+  if(error)throw error;return {ok:true};
+ }
+ if(path.startsWith("/api/media/")&&path.endsWith("/comments")&&method==="POST"){
+  const me=await profile(),id=path.split("/")[3],comment=String(json.comment||"").trim();
+  if(!comment||comment.length>1000)throw Error("Comment must contain 1–1000 characters.");
+  const {error}=await sb.from("media_comments").insert({media_id:id,user_id:me.id,comment});
+  if(error)throw error;return {ok:true};
+ }
  throw Error("This feature is not yet migrated: "+path);
 }
 window.roadGuardApi=api;
