@@ -102,7 +102,7 @@ def notify(uid, message, c=None):
             db_conn.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)", (uid, message, stamp()))
 def pack(c,r):
     d=dict(r)
-    citizen=c.execute("SELECT name,email,phone,city,address FROM users WHERE id=?",(r["user_id"],)).fetchone()
+    citizen=c.execute("SELECT name,city FROM users WHERE id=?",(r["user_id"],)).fetchone()
     d["citizen"]=dict(citizen) if citizen else {}
     d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
     d["history"]=[dict(x) for x in c.execute("SELECT status,note,created_at FROM history WHERE complaint_id=? ORDER BY id",(r["id"],))]
@@ -272,7 +272,14 @@ def my_feedback():
     return jsonify(feedback=[dict(r) for r in rows])
 @app.get("/uploads/<path:name>")
 @require()
-def media(name): return send_from_directory(UPLOAD_DIR,secure_filename(name))
+def media(name):
+    u=user()
+    safe_name=secure_filename(name)
+    with connect() as c:
+        row=c.execute("SELECT co.user_id FROM media m JOIN complaints co ON co.id=m.complaint_id WHERE m.filename=?",(safe_name,)).fetchone()
+    if not row: return jsonify(error="File not found"),404
+    if u["role"]=="citizen" and row["user_id"]!=u["id"]: return jsonify(error="Forbidden"),403
+    return send_from_directory(UPLOAD_DIR,safe_name)
 @app.errorhandler(413)
 def too_large(e): return jsonify(error="Upload too large (30 MB maximum)"),413
 init_db()
