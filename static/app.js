@@ -23,7 +23,7 @@ async function refresh(){
  try{
   let url="/api/complaints";
   if(me.role==="municipal"&&$("#complaintsView").classList.contains("view")&&!$("#complaintsView").classList.contains("hidden")){
-   const p=new URLSearchParams();if($("#searchComplaints").value)p.set("search",$("#searchComplaints").value);if($("#filterStatus").value)p.set("status",$("#filterStatus").value);if($("#filterSeverity").value)p.set("severity",$("#filterSeverity").value);url+="?"+p.toString();
+   const p=new URLSearchParams();if($("#searchComplaints").value)p.set("search",$("#searchComplaints").value);if($("#filterStatus").value)p.set("status",$("#filterStatus").value);if($("#filterSeverity").value)p.set("severity",$("#filterSeverity").value);if($("#filterCategory").value)p.set("category",$("#filterCategory").value);url+="?"+p.toString();
   }
   const d=await api(url);complaints=d.complaints||[];renderComplaints();
   if(me.role==="municipal"){
@@ -74,5 +74,5 @@ $("#reportForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/a
 $("#manageForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),id=f.get("public_id");try{await api("/api/complaints/"+id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({department:f.get("department"),assignee:f.get("assignee"),status:f.get("status"),note:f.get("note")})});toast("Department assignment updated");closeManage();refresh()}catch(x){toast(x.message)}};
 $("#resolutionForm").onsubmit=async e=>{e.preventDefault();const id=e.target.dataset.id;try{await api("/api/complaints/"+id+"/resolution",{method:"POST",body:new FormData(e.target)});toast("Repair evidence submitted for citizen verification");closeManage();refresh()}catch(x){toast(x.message)}};
 $("#closeModal").onclick=closeManage;$("#cancelModal").onclick=closeManage;$("#manageModal").onclick=e=>{if(e.target.id==="manageModal")closeManage()};
-["#searchComplaints","#filterStatus","#filterSeverity"].forEach(sel=>$(sel).addEventListener(sel==="#searchComplaints"?"input":"change",()=>{if(me?.role==="municipal")refresh()}));
+["#searchComplaints","#filterStatus","#filterSeverity","#filterCategory"].forEach(sel=>$(sel).addEventListener(sel==="#searchComplaints"?"input":"change",()=>{if(me?.role==="municipal")refresh()}));
 (async()=>{try{const d=await api("/api/me");me=d.user;showApp()}catch{authMode("login")}})();
