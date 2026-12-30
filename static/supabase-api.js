@@ -82,7 +82,7 @@ async function api(url,opts={}){
   if(!uploaded)throw Error("Upload at least one supported image or video.");
   if(stage==="after"){
    const status="Resolved – Awaiting Citizen Verification";
-   const {error:statusError}=await sb.from("complaints").update({status,updated_at:new Date().toISOString()}).eq("id",c.id);
+   const {error:statusError}=await sb.from("complaints").update({status}).eq("id",c.id);
    if(statusError)throw statusError;
   }
   return {ok:true,uploaded,stage};
