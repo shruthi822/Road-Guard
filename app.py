@@ -12,7 +12,8 @@ DB_PATH = ROOT / "road_guard.db"
 UPLOAD_DIR = ROOT / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 app = Flask(__name__, static_folder="static")
-app.secret_key = os.getenv("SECRET_KEY", "replace-this-before-deployment")
+app.secret_key = os.getenv("SECRET_KEY", "development-only-change-before-deployment")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE","0")=="1")
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
 CATEGORIES = ["Potholes", "Road cracks and damaged roads", "Footpath and sidewalk damage", "Drainage blockage", "Waterlogging and flooding", "Garbage dumping", "Overflowing public bins", "Streetlight failure", "Exposed wires and electrical hazards", "Damaged electric poles", "Water pipeline leakage", "Sewage overflow", "Public toilet and sanitation", "Stray animal issues", "Fallen trees and blocked roads", "Traffic signal damage", "Other civic issues"]
 DEPARTMENTS = {
@@ -69,16 +70,19 @@ def connect():
 def init_db():
     with connect() as c:
         c.executescript("""
-        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, city TEXT NOT NULL, address TEXT, approved INTEGER DEFAULT 1, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, city TEXT NOT NULL, address TEXT, approved INTEGER DEFAULT 1, preferred_language TEXT NOT NULL DEFAULT 'en', created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS complaints(id INTEGER PRIMARY KEY, public_id TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, latitude REAL, longitude REAL, location_text TEXT, department TEXT, assignee TEXT, status TEXT NOT NULL DEFAULT 'Submitted', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), filename TEXT NOT NULL, kind TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'original');
         CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), status TEXT NOT NULL, note TEXT, actor_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), user_id INTEGER NOT NULL REFERENCES users(id), outcome TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), message TEXT NOT NULL, read INTEGER DEFAULT 0, created_at TEXT NOT NULL);
         """)
+        columns={row["name"] for row in c.execute("PRAGMA table_info(users)")}
+        if "preferred_language" not in columns:
+            c.execute("ALTER TABLE users ADD COLUMN preferred_language TEXT NOT NULL DEFAULT 'en'")
 def user():
     if not session.get("uid"): return None
-    with connect() as c: return c.execute("SELECT id,name,email,role,city,approved FROM users WHERE id=?",(session["uid"],)).fetchone()
+    with connect() as c: return c.execute("SELECT id,name,email,role,city,approved,preferred_language FROM users WHERE id=?",(session["uid"],)).fetchone()
 def require(role_name=None):
     def deco(fn):
         @wraps(fn)
@@ -233,8 +237,39 @@ def municipal_overview():
 @app.get("/api/notifications")
 @require()
 def notifications():
-    with connect() as c: rows=c.execute("SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 30",(session["uid"],)).fetchall()
-    return jsonify(notifications=[dict(r) for r in rows])
+    with connect() as c:
+        rows=c.execute("SELECT id,message,read,created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50",(session["uid"],)).fetchall()
+        unread=c.execute("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read=0",(session["uid"],)).fetchone()["n"]
+    return jsonify(notifications=[dict(r) for r in rows],unread=unread)
+@app.post("/api/notifications/read")
+@require()
+def mark_notifications_read():
+    d=request.get_json(silent=True) or {}
+    ids=d.get("ids")
+    with connect() as c:
+        if isinstance(ids,list) and ids:
+            safe=[int(x) for x in ids if str(x).isdigit()]
+            if safe:
+                marks=",".join("?" for _ in safe)
+                c.execute(f"UPDATE notifications SET read=1 WHERE user_id=? AND id IN ({marks})",[session["uid"]]+safe)
+        else:
+            c.execute("UPDATE notifications SET read=1 WHERE user_id=?",(session["uid"],))
+    return jsonify(ok=True)
+@app.patch("/api/preferences")
+@require()
+def preferences():
+    d=request.get_json(silent=True) or {}
+    language=d.get("language")
+    if language not in ("en","te","hi"): return jsonify(error="Unsupported language"),400
+    with connect() as c:
+        c.execute("UPDATE users SET preferred_language=? WHERE id=?",(language,session["uid"]))
+    return jsonify(language=language)
+@app.get("/api/my-feedback")
+@require("citizen")
+def my_feedback():
+    with connect() as c:
+        rows=c.execute("SELECT f.outcome,f.note,f.created_at,co.public_id,co.title FROM feedback f JOIN complaints co ON co.id=f.complaint_id WHERE f.user_id=? ORDER BY f.id DESC",(session["uid"],)).fetchall()
+    return jsonify(feedback=[dict(r) for r in rows])
 @app.get("/uploads/<path:name>")
 @require()
 def media(name): return send_from_directory(UPLOAD_DIR,secure_filename(name))
