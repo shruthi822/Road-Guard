@@ -32,7 +32,15 @@ async function api(url,opts={}){
  const method=(opts.method||"GET").toUpperCase(), body=opts.body, json=opts.headers?.["Content-Type"]==="application/json"?JSON.parse(body||"{}"):null;
  const path=url.split("?")[0], query=new URLSearchParams(url.split("?")[1]||"");
  if(path==="/api/login"){
-  const identity=json.identity||"",{data,error}=await sb.auth.signInWithPassword({email:identity,password:json.password});
+  const identity=String(json.identity||"").trim();
+  let email=identity;
+  if(!identity.includes("@")){
+   const {data:match,error:lookupError}=await sb.from("profiles").select("email").ilike("username",identity).maybeSingle();
+   if(lookupError)throw lookupError;
+   if(!match?.email)throw Error("No account found for that username.");
+   email=match.email;
+  }
+  const {data,error}=await sb.auth.signInWithPassword({email,password:json.password});
   if(error)throw error;const p=await profile();return {user:p};
  }
  if(path==="/api/register"){
@@ -55,7 +63,8 @@ async function api(url,opts={}){
   const public_id="RG-"+new Date().toISOString().slice(2,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
   const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity:f.get("severity"),latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
   if(error)throw error;
-  await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
+  const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
+  if(historyError)throw historyError;
   for(const file of f.getAll("media"))if(file?.size){const p=c.id+"/original/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
   return {complaint_id:public_id};
  }
@@ -71,7 +80,8 @@ async function api(url,opts={}){
   if(c.status!=="Resolved – Awaiting Citizen Verification")throw Error("Complaint is not awaiting verification.");
   const status=json.outcome==="Completely Solved"?"Closed":"Reopened";
   const {error:e}=await sb.from("feedback").insert({complaint_id:c.id,user_id:me.id,outcome:json.outcome,note:json.note||""});if(e)throw e;
-  await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:json.outcome,actor_id:me.id});return {status};
+  const {error:statusError}=await sb.from("complaints").update({status}).eq("id",c.id);if(statusError)throw statusError;
+  const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status,note:json.outcome,actor_id:me.id});if(historyError)throw historyError;return {status};
  }
  if(path==="/api/stats"){const {data,error}=await sb.from("complaints").select("status");if(error)throw error;const counts={};for(const x of data)counts[x.status]=(counts[x.status]||0)+1;return {total:data.length,counts};}
  if(path==="/api/municipal/overview"){
