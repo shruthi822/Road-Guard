@@ -1,0 +1,175 @@
+import os, sqlite3, uuid
+from pathlib import Path
+from datetime import datetime
+from functools import wraps
+from flask import Flask, request, jsonify, session, send_from_directory
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+
+ROOT = Path(__file__).parent
+DB_PATH = ROOT / "road_guard.db"
+UPLOAD_DIR = ROOT / "uploads"
+UPLOAD_DIR.mkdir(exist_ok=True)
+app = Flask(__name__, static_folder="static")
+app.secret_key = os.getenv("SECRET_KEY", "replace-this-before-deployment")
+app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
+CATEGORIES = ["Road damage", "Drainage blockage", "Streetlight problems", "Garbage accumulation", "Stray dog-related issues", "Damaged electric poles", "Sanitation issues", "Water leakage", "Other civic issues"]
+DEPARTMENTS = {"Road damage":"Roads and Engineering","Drainage blockage":"Drainage Department","Streetlight problems":"Electrical Department","Garbage accumulation":"Sanitation Department","Stray dog-related issues":"Animal Control","Damaged electric poles":"Electrical Department","Sanitation issues":"Sanitation Department","Water leakage":"Water Supply Department","Other civic issues":"General Civic Services"}
+STATUSES = ["Submitted","Under Review","Assigned","Work in Progress","Resolved – Awaiting Citizen Verification","Partially Resolved","Reopened","Closed"]
+def stamp(): return datetime.utcnow().isoformat(timespec="seconds")+"Z"
+def connect():
+    c=sqlite3.connect(DB_PATH); c.row_factory=sqlite3.Row; c.execute("PRAGMA foreign_keys=ON"); return c
+def init_db():
+    with connect() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, city TEXT NOT NULL, address TEXT, approved INTEGER DEFAULT 1, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS complaints(id INTEGER PRIMARY KEY, public_id TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, latitude REAL, longitude REAL, location_text TEXT, department TEXT, assignee TEXT, status TEXT NOT NULL DEFAULT 'Submitted', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), filename TEXT NOT NULL, kind TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'original');
+        CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), status TEXT NOT NULL, note TEXT, actor_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), user_id INTEGER NOT NULL REFERENCES users(id), outcome TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), message TEXT NOT NULL, read INTEGER DEFAULT 0, created_at TEXT NOT NULL);
+        """)
+def user():
+    if not session.get("uid"): return None
+    with connect() as c: return c.execute("SELECT id,name,email,role,city,approved FROM users WHERE id=?",(session["uid"],)).fetchone()
+def require(role_name=None):
+    def deco(fn):
+        @wraps(fn)
+        def inner(*a,**k):
+            u=user()
+            if not u: return jsonify(error="Login required"),401
+            if u["role"]=="municipal" and not u["approved"]: return jsonify(error="Municipal account awaiting approval"),403
+            if role_name and u["role"]!=role_name: return jsonify(error="Forbidden"),403
+            return fn(*a,**k)
+        return inner
+    return deco
+def notify(uid,message):
+    with connect() as c: c.execute("INSERT INTO notifications(user_id,message,created_at) VALUES(?,?,?)",(uid,message,stamp()))
+def pack(c,r):
+    d=dict(r); d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
+    d["history"]=[dict(x) for x in c.execute("SELECT status,note,created_at FROM history WHERE complaint_id=? ORDER BY id",(r["id"],))]
+    d["feedback"]=[dict(x) for x in c.execute("SELECT outcome,note,created_at FROM feedback WHERE complaint_id=? ORDER BY id",(r["id"],))]
+    return d
+@app.get("/")
+def index(): return send_from_directory("static","index.html")
+@app.post("/api/register")
+def register():
+    d=request.get_json(silent=True) or {}
+    for k in ("name","email","username","password","role","city"):
+        if not str(d.get(k,"")).strip(): return jsonify(error=f"{k} is required"),400
+    if d["role"] not in ("citizen","municipal"): return jsonify(error="Invalid role"),400
+    if len(d["password"])<8: return jsonify(error="Password must be at least 8 characters"),400
+    try:
+        with connect() as c:
+            c.execute("INSERT INTO users(name,email,phone,username,password,role,city,address,approved,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(d["name"],d["email"].lower(),d.get("phone",""),d["username"],generate_password_hash(d["password"]),d["role"],d["city"],d.get("address",""),0 if d["role"]=="municipal" else 1,stamp()))
+        return jsonify(message="Registered. Municipal accounts require approval."),201
+    except sqlite3.IntegrityError: return jsonify(error="Email or username already exists"),409
+@app.post("/api/login")
+def login():
+    d=request.get_json(silent=True) or {}; ident=d.get("identity","")
+    with connect() as c: r=c.execute("SELECT * FROM users WHERE lower(email)=lower(?) OR username=?",(ident,ident)).fetchone()
+    if not r or not check_password_hash(r["password"],d.get("password","")): return jsonify(error="Invalid credentials"),401
+    if r["role"]=="municipal" and not r["approved"]: return jsonify(error="Municipal account awaiting approval"),403
+    session.clear(); session["uid"]=r["id"]; return jsonify(user=dict(user()))
+@app.post("/api/logout")
+def logout(): session.clear(); return jsonify(ok=True)
+@app.get("/api/me")
+@require()
+def me(): return jsonify(user=dict(user()))
+@app.post("/api/classify")
+@require("citizen")
+def classify():
+    return jsonify(mode="demo_fallback",category=None,confidence=None,message="No trained AI model is configured. Please select the issue category manually.")
+@app.post("/api/complaints")
+@require("citizen")
+def create_complaint():
+    d=request.form; title=d.get("title","").strip(); desc=d.get("description","").strip()
+    if not title or not desc: return jsonify(error="Title and description required"),400
+    cat=d.get("category","Other civic issues"); sev=d.get("severity","Medium")
+    if cat not in CATEGORIES or sev not in ("Low","Medium","High","Critical"): return jsonify(error="Invalid category or severity"),400
+    try: lat=float(d["latitude"]) if d.get("latitude") else None; lon=float(d["longitude"]) if d.get("longitude") else None
+    except ValueError: return jsonify(error="Invalid coordinates"),400
+    pid="RG-"+datetime.utcnow().strftime("%y%m%d")+"-"+uuid.uuid4().hex[:6].upper(); ts=stamp()
+    with connect() as c:
+        cur=c.execute("INSERT INTO complaints(public_id,user_id,title,description,category,severity,latitude,longitude,location_text,department,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(pid,session["uid"],title,desc,cat,sev,lat,lon,d.get("location_text",""),DEPARTMENTS[cat],"Submitted",ts,ts)); cid=cur.lastrowid
+        c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(cid,"Submitted","Complaint submitted",session["uid"],ts))
+        for f in request.files.getlist("media"):
+            ext=f.filename.rsplit(".",1)[-1].lower() if "." in f.filename else ""
+            if ext not in {"png","jpg","jpeg","webp","mp4","mov","webm"}: continue
+            name=uuid.uuid4().hex+"."+ext; f.save(UPLOAD_DIR/name); c.execute("INSERT INTO media(complaint_id,filename,kind) VALUES(?,?,?)",(cid,name,"video" if ext in {"mp4","mov","webm"} else "image"))
+        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1"): notify(m["id"],f"New complaint {pid} ({sev})")
+    return jsonify(complaint_id=pid),201
+@app.get("/api/complaints")
+@require()
+def list_complaints():
+    u=user()
+    with connect() as c:
+        if u["role"]=="citizen": rows=c.execute("SELECT * FROM complaints WHERE user_id=? ORDER BY id DESC",(u["id"],)).fetchall()
+        else:
+            sql="SELECT * FROM complaints WHERE 1=1"; args=[]
+            for key in ("status","severity","category"):
+                if request.args.get(key): sql+=f" AND {key}=?"; args.append(request.args[key])
+            if request.args.get("search"): sql+=" AND (public_id LIKE ? OR title LIKE ?)"; args += ["%"+request.args["search"]+"%"]*2
+            rows=c.execute(sql+" ORDER BY id DESC",args).fetchall()
+        return jsonify(complaints=[pack(c,r) for r in rows])
+@app.patch("/api/complaints/<pid>")
+@require("municipal")
+def update(pid):
+    d=request.get_json(silent=True) or {}; status=d.get("status")
+    if status not in STATUSES: return jsonify(error="Invalid status"),400
+    with connect() as c:
+        r=c.execute("SELECT * FROM complaints WHERE public_id=?",(pid,)).fetchone()
+        if not r: return jsonify(error="Not found"),404
+        cat=d.get("category",r["category"]); cat=cat if cat in CATEGORIES else r["category"]
+        c.execute("UPDATE complaints SET status=?,category=?,department=?,assignee=?,updated_at=? WHERE id=?",(status,cat,d.get("department",DEPARTMENTS[cat]),d.get("assignee",r["assignee"]),stamp(),r["id"]))
+        c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,d.get("note","Updated by municipal team"),session["uid"],stamp()))
+        notify(r["user_id"],f"Complaint {pid} updated: {status}")
+    return jsonify(ok=True)
+@app.post("/api/complaints/<pid>/resolution")
+@require("municipal")
+def resolve(pid):
+    d=request.form
+    with connect() as c:
+        r=c.execute("SELECT * FROM complaints WHERE public_id=?",(pid,)).fetchone()
+        if not r: return jsonify(error="Not found"),404
+        for f in request.files.getlist("media"):
+            ext=f.filename.rsplit(".",1)[-1].lower() if "." in f.filename else ""
+            if ext not in {"png","jpg","jpeg","webp","mp4","mov","webm"}: continue
+            name=uuid.uuid4().hex+"."+ext; f.save(UPLOAD_DIR/name); c.execute("INSERT INTO media(complaint_id,filename,kind,stage) VALUES(?,?,?,'resolution')",(r["id"],name,"video" if ext in {"mp4","mov","webm"} else "image"))
+        c.execute("UPDATE complaints SET status='Resolved – Awaiting Citizen Verification',updated_at=? WHERE id=?",(stamp(),r["id"]))
+        c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],"Resolved – Awaiting Citizen Verification",d.get("description","Repair work completed"),session["uid"],stamp()))
+        notify(r["user_id"],f"Resolution proof uploaded for {pid}")
+    return jsonify(ok=True)
+@app.post("/api/complaints/<pid>/feedback")
+@require("citizen")
+def feedback(pid):
+    d=request.get_json(silent=True) or {}; outcome=d.get("outcome")
+    if outcome not in ("Completely Solved","Partially Solved","Not Solved"): return jsonify(error="Invalid feedback"),400
+    with connect() as c:
+        r=c.execute("SELECT * FROM complaints WHERE public_id=? AND user_id=?",(pid,session["uid"])).fetchone()
+        if not r: return jsonify(error="Not found"),404
+        if r["status"]!="Resolved – Awaiting Citizen Verification": return jsonify(error="Not awaiting verification"),409
+        status="Closed" if outcome=="Completely Solved" else "Reopened"
+        c.execute("INSERT INTO feedback(complaint_id,user_id,outcome,note,created_at) VALUES(?,?,?,?,?)",(r["id"],session["uid"],outcome,d.get("note",""),stamp()))
+        c.execute("UPDATE complaints SET status=?,updated_at=? WHERE id=?",(status,stamp(),r["id"]))
+        c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,outcome,session["uid"],stamp()))
+        for m in c.execute("SELECT id FROM users WHERE role='municipal' AND approved=1"): notify(m["id"],f"{pid}: citizen feedback {outcome}")
+    return jsonify(status=status)
+@app.get("/api/stats")
+@require("municipal")
+def stats():
+    with connect() as c:
+        counts={s:c.execute("SELECT COUNT(*) n FROM complaints WHERE status=?",(s,)).fetchone()["n"] for s in STATUSES}
+        return jsonify(total=c.execute("SELECT COUNT(*) n FROM complaints").fetchone()["n"],counts=counts)
+@app.get("/api/notifications")
+@require()
+def notifications():
+    with connect() as c: rows=c.execute("SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 30",(session["uid"],)).fetchall()
+    return jsonify(notifications=[dict(r) for r in rows])
+@app.get("/uploads/<path:name>")
+@require()
+def media(name): return send_from_directory(UPLOAD_DIR,secure_filename(name))
+@app.errorhandler(413)
+def too_large(e): return jsonify(error="Upload too large (30 MB maximum)"),413
+init_db()
+if __name__=="__main__": app.run(host="127.0.0.1",port=int(os.getenv("PORT","5000")),debug=os.getenv("FLASK_DEBUG")=="1")
