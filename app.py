@@ -16,17 +16,6 @@ app.secret_key = os.getenv("SECRET_KEY", "development-only-change-before-deploym
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE","0")=="1")
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
 CATEGORIES = ["Potholes", "Road cracks and damaged roads", "Footpath and sidewalk damage", "Drainage blockage", "Waterlogging and flooding", "Garbage dumping", "Overflowing public bins", "Streetlight failure", "Exposed wires and electrical hazards", "Damaged electric poles", "Water pipeline leakage", "Sewage overflow", "Public toilet and sanitation", "Stray animal issues", "Fallen trees and blocked roads", "Traffic signal damage", "Other civic issues"]
-DEPARTMENTS = {
-    "Potholes":"Roads and Engineering", "Road cracks and damaged roads":"Roads and Engineering",
-    "Footpath and sidewalk damage":"Roads and Engineering", "Drainage blockage":"Drainage Department",
-    "Waterlogging and flooding":"Drainage Department", "Garbage dumping":"Solid Waste Management",
-    "Overflowing public bins":"Solid Waste Management", "Streetlight failure":"Electrical Department",
-    "Exposed wires and electrical hazards":"Electrical Department", "Damaged electric poles":"Electrical Department",
-    "Water pipeline leakage":"Water Supply Department", "Sewage overflow":"Sewerage Department",
-    "Public toilet and sanitation":"Public Health and Sanitation", "Stray animal issues":"Veterinary / Animal Control",
-    "Fallen trees and blocked roads":"Horticulture and Disaster Response", "Traffic signal damage":"Traffic Engineering",
-    "Other civic issues":"General Civic Services"
-}
 CLASSIFICATION_RULES = [
     ("Potholes", ["pothole", "crater", "deep hole", "road hole"]),
     ("Road cracks and damaged roads", ["road crack", "broken road", "damaged road", "road surface", "uneven road"]),
@@ -49,8 +38,8 @@ def classify_issue(title, description):
     text = (str(title or "") + " " + str(description or "")).lower()
     for category, keywords in CLASSIFICATION_RULES:
         if any(word in text for word in keywords):
-            return {"category": category, "department": DEPARTMENTS[category], "method": "keyword_triage", "needs_review": True}
-    return {"category": "Other civic issues", "department": DEPARTMENTS["Other civic issues"], "method": "manual_review", "needs_review": True}
+            return {"category": category, "method": "keyword_triage", "needs_review": True}
+    return {"category": "Other civic issues", "method": "manual_review", "needs_review": True}
 STATUSES = ["Submitted","Under Review","Assigned","Work in Progress","Resolved – Awaiting Citizen Verification","Partially Resolved","Reopened","Closed"]
 def stamp(): return datetime.utcnow().isoformat(timespec="seconds")+"Z"
 @contextmanager
@@ -155,7 +144,7 @@ def create_complaint():
     except ValueError: return jsonify(error="Invalid coordinates"),400
     pid="RG-"+datetime.utcnow().strftime("%y%m%d")+"-"+uuid.uuid4().hex[:6].upper(); ts=stamp()
     with connect() as c:
-        cur=c.execute("INSERT INTO complaints(public_id,user_id,title,description,category,severity,latitude,longitude,location_text,department,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(pid,session["uid"],title,desc,cat,sev,lat,lon,d.get("location_text",""),DEPARTMENTS[cat],"Submitted",ts,ts)); cid=cur.lastrowid
+        cur=c.execute("INSERT INTO complaints(public_id,user_id,title,description,category,severity,latitude,longitude,location_text,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(pid,session["uid"],title,desc,cat,sev,lat,lon,d.get("location_text",""),"Submitted",ts,ts)); cid=cur.lastrowid
         c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(cid,"Submitted","Complaint submitted",session["uid"],ts))
         for f in request.files.getlist("media"):
             ext=f.filename.rsplit(".",1)[-1].lower() if "." in f.filename else ""
@@ -186,7 +175,7 @@ def update(pid):
         r=c.execute("SELECT * FROM complaints WHERE public_id=?",(pid,)).fetchone()
         if not r: return jsonify(error="Not found"),404
         cat=d.get("category",r["category"]); cat=cat if cat in CATEGORIES else r["category"]
-        c.execute("UPDATE complaints SET status=?,category=?,department=?,assignee=?,updated_at=? WHERE id=?",(status,cat,d.get("department",DEPARTMENTS[cat]),d.get("assignee",r["assignee"]),stamp(),r["id"]))
+        c.execute("UPDATE complaints SET status=?,category=?,updated_at=? WHERE id=?",(status,cat,stamp(),r["id"]))
         c.execute("INSERT INTO history(complaint_id,status,note,actor_id,created_at) VALUES(?,?,?,?,?)",(r["id"],status,d.get("note","Updated by municipal team"),session["uid"],stamp()))
         notify(r["user_id"], f"Complaint {pid} updated: {status}", c)
     return jsonify(ok=True)
@@ -311,9 +300,8 @@ def stats():
 @require("municipal")
 def municipal_overview():
     with connect() as c:
-        by_department=[dict(x) for x in c.execute("SELECT COALESCE(department,'Unassigned') AS department, COUNT(*) AS total, SUM(CASE WHEN status='Closed' THEN 1 ELSE 0 END) AS closed, SUM(CASE WHEN status IN ('Submitted','Under Review','Reopened') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status='Work in Progress' THEN 1 ELSE 0 END) AS in_progress FROM complaints GROUP BY department ORDER BY total DESC")]
         by_locality=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(location_text,''),'Location not specified') AS locality, COUNT(*) AS total FROM complaints GROUP BY locality ORDER BY total DESC LIMIT 12")]
-        feedback=[dict(x) for x in c.execute("SELECT f.outcome,f.note,f.created_at,co.public_id,co.title,co.location_text,u.name AS citizen_name,co.department FROM feedback f JOIN complaints co ON co.id=f.complaint_id JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 100")]
+        feedback=[dict(x) for x in c.execute("SELECT f.outcome,f.note,f.created_at,co.public_id,co.title,co.location_text,u.name AS citizen_name FROM feedback f JOIN complaints co ON co.id=f.complaint_id JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 100")]
         outcomes={x["outcome"]:x["total"] for x in c.execute("SELECT outcome,COUNT(*) AS total FROM feedback GROUP BY outcome")}
         municipal_city=c.execute("SELECT city FROM users WHERE id=?",(session["uid"],)).fetchone()["city"]
         discussion=[dict(x) for x in c.execute("""SELECT mc.comment,mc.created_at,u.name AS citizen_name,co.public_id,co.title,co.location_text
@@ -329,7 +317,7 @@ def municipal_overview():
             LEFT JOIN media_reactions mr ON mr.media_id=m.id
             WHERE m.stage='after' AND lower(trim(owner.city))=lower(trim(?))
             GROUP BY co.public_id,co.title,m.id ORDER BY co.updated_at DESC LIMIT 100""",(municipal_city,))]
-        return jsonify(by_department=by_department,by_locality=by_locality,feedback=feedback,feedback_totals=outcomes,discussion=discussion,reaction_posts=reaction_posts)
+        return jsonify(by_locality=by_locality,feedback=feedback,feedback_totals=outcomes,discussion=discussion,reaction_posts=reaction_posts)
 @app.get("/api/notifications")
 @require()
 def notifications():
