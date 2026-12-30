@@ -87,7 +87,7 @@
     if (nav && me?.role === "citizen") setTimeout(loadCitizenFeedback, 0);
     const notificationNav = event.target.closest('[data-view="notifications"]');
     if (notificationNav) setTimeout(loadNotifications, 0);
-    if (nav && me?.role === "municipal") setTimeout(loadMunicipalDiscussion, 0);
+    if (nav && me?.role === "municipal") setTimeout(loadMunicipalDiscussion, 500);
   });
   const originalShowApp = showApp;
   window.addEventListener("load", () => {
