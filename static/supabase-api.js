@@ -89,7 +89,27 @@ async function api(url,opts={}){
   const by={};for(const c of cs){const k=c.department||"Unassigned";by[k]??={department:k,total:0,closed:0,pending:0,in_progress:0};by[k].total++;if(c.status==="Closed")by[k].closed++;if(["Submitted","Under Review","Reopened"].includes(c.status))by[k].pending++;if(c.status==="Work in Progress")by[k].in_progress++;}
   const feedback=(fs||[]).map(f=>({outcome:f.outcome,note:f.note,created_at:f.created_at,public_id:f.complaints?.public_id,title:f.complaints?.title,location_text:f.complaints?.location_text,citizen_name:f.profiles?.full_name,department:f.complaints?.department}));
   const totals={};feedback.forEach(f=>totals[f.outcome]=(totals[f.outcome]||0)+1);
-  return {by_department:Object.values(by),feedback,feedback_totals:totals,by_locality:[],discussion:[],reaction_posts:[]};
+  const {data:proofs,error:proofErr}=await sb.from("complaint_media").select("id,complaint_id").eq("stage","after");
+  if(proofErr)throw proofErr;
+  const proofIds=(proofs||[]).map(x=>x.id), complaintById=new Map((cs||[]).map(x=>[x.id,x]));
+  let discussion=[],reaction_posts=[];
+  if(proofIds.length){
+   const [{data:comments,error:commentErr},{data:reactions,error:reactionErr}]=await Promise.all([
+    sb.from("media_comments").select("id,media_id,user_id,comment,created_at").in("media_id",proofIds).order("created_at",{ascending:false}),
+    sb.from("media_reactions").select("media_id,outcome").in("media_id",proofIds)
+   ]);
+   if(commentErr)throw commentErr;if(reactionErr)throw reactionErr;
+   const ids=[...new Set((comments||[]).map(x=>x.user_id))];
+   const {data:authors,error:authorErr}=ids.length?await sb.from("profiles").select("id,full_name").in("id",ids):{data:[],error:null};
+   if(authorErr)throw authorErr;
+   const authorMap=new Map((authors||[]).map(x=>[x.id,x.full_name]));
+   const proofComplaint=new Map((proofs||[]).map(x=>[x.id,complaintById.get(x.complaint_id)]));
+   discussion=(comments||[]).map(x=>{const item=proofComplaint.get(x.media_id)||{};return {comment:x.comment,created_at:x.created_at,citizen_name:authorMap.get(x.user_id)||"Citizen",public_id:item.public_id,title:item.title,location_text:item.location_text};});
+   const grouped=new Map();
+   for(const x of reactions||[]){const item=proofComplaint.get(x.media_id)||{};if(!item.id)continue;const key=item.id;if(!grouped.has(key))grouped.set(key,{public_id:item.public_id,title:item.title,completely_solved:0,partially_solved:0,not_solved:0});const row=grouped.get(key);if(x.outcome==="Completely Solved")row.completely_solved++;else if(x.outcome==="Partially Solved")row.partially_solved++;else if(x.outcome==="Not Solved")row.not_solved++;}
+   reaction_posts=[...grouped.values()];
+  }
+  return {by_department:Object.values(by),feedback,feedback_totals:totals,by_locality:[],discussion,reaction_posts};
  }
  if(path==="/api/notifications"){const me=await profile(),{data,error}=await sb.from("notifications").select("*").eq("user_id",me.id).order("created_at",{ascending:false}).limit(50);if(error)throw error;return {notifications:(data||[]).map(n=>({...n,read:n.is_read})),unread:(data||[]).filter(n=>!n.is_read).length};}
  if(path==="/api/notifications/read"){const me=await profile();const {error}=await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false);if(error)throw error;return {ok:true};}
