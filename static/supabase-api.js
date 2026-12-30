@@ -58,34 +58,51 @@ async function api(url,opts={}){
   const {data,error}=await q;if(error)throw error;return {complaints:await Promise.all((data||[]).map(packComplaint))};
  }
  if(path==="/api/complaints"&&method==="POST"){
-  const me=await profile(),f=body, title=f.get("title").trim(),description=f.get("description").trim();
+  const me=await profile(),f=body, title=String(f.get("title")||"").trim(),description=String(f.get("description")||"").trim();
+  if(!title||!description)throw Error("Add a title and description before submitting.");
+  const severity=f.get("severity")||"Medium";
+  if(!["Low","Medium","High","Critical"].includes(severity))throw Error("Choose a valid severity.");
+  const files=f.getAll("media").filter(file=>file?.size);
+  if(files.some(file=>file.size>30*1024*1024)||files.reduce((sum,file)=>sum+file.size,0)>30*1024*1024)throw Error("Total evidence upload must be 30 MB or less.");
   const t=triage(title,description),category=f.get("category")==="Auto detect"?t.category:f.get("category");
   const public_id="RG-"+new Date().toISOString().slice(2,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
-  const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity:f.get("severity"),latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
+  const {data:c,error}=await sb.from("complaints").insert({public_id,user_id:me.id,title,description,category,severity,latitude:f.get("latitude")?Number(f.get("latitude")):null,longitude:f.get("longitude")?Number(f.get("longitude")):null,location_text:f.get("location_text"),department:departments[category]||t.department,status:"Submitted"}).select().single();
   if(error)throw error;
   const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status:"Submitted",note:"Complaint submitted",actor_id:me.id});
   if(historyError)throw historyError;
-  for(const file of f.getAll("media"))if(file?.size){const p=c.id+"/original/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
+  for(const file of files){const p=c.id+"/original/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file,{upsert:false});if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage:"original"});if(m)throw m;}
   return {complaint_id:public_id};
  }
  if(path.startsWith("/api/complaints/")&&path.endsWith("/resolution")&&method==="POST"){
-  const me=await profile(),pid=path.split("/")[3],f=body,stage=f.get("stage"),{data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).single();if(error)throw error;
-  let uploaded=0;for(const file of f.getAll("media"))if(file?.size){const p=c.id+"/"+stage+"/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file);if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage});if(m)throw m;uploaded++;}
+  const me=await profile(),pid=path.split("/")[3],f=body,stage=f.get("stage");
+  if(!["before","after"].includes(stage))throw Error("Choose before or after repair evidence.");
+  const files=f.getAll("media").filter(file=>file?.size);
+  if(!files.length)throw Error("Upload at least one photo or video.");
+  if(files.some(file=>file.size>30*1024*1024)||files.reduce((sum,file)=>sum+file.size,0)>30*1024*1024)throw Error("Total evidence upload must be 30 MB or less.");
+  const {data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).single();if(error)throw error;
+  let uploaded=0;for(const file of files){const p=c.id+"/"+stage+"/"+me.id+"/"+crypto.randomUUID()+"-"+file.name;const {error:e}=await sb.storage.from("complaint-proofs").upload(p,file);if(e)throw e;const {error:m}=await sb.from("complaint_media").insert({complaint_id:c.id,uploaded_by:me.id,storage_path:p,kind:file.type.startsWith("video/")?"video":"image",stage});if(m)throw m;uploaded++;}
   if(!uploaded)throw Error("Upload at least one supported image or video.");
-  if(stage==="after"){const status="Resolved – Awaiting Citizen Verification";await sb.from("complaints").update({status}).eq("id",c.id);await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description"),actor_id:me.id});}
+  if(stage==="after"){
+   const status="Resolved – Awaiting Citizen Verification";
+   const {error:statusError}=await sb.from("complaints").update({status,updated_at:new Date().toISOString()}).eq("id",c.id);
+   if(statusError)throw statusError;
+   const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status,note:f.get("description")||"Repair proof uploaded",actor_id:me.id});
+   if(historyError)throw historyError;
+  }
   return {ok:true,uploaded,stage};
  }
  if(path.startsWith("/api/complaints/")&&path.endsWith("/feedback")&&method==="POST"){
   const me=await profile(),pid=path.split("/")[3],{data:c,error}=await sb.from("complaints").select("*").eq("public_id",pid).eq("user_id",me.id).single();if(error)throw error;
   if(c.status!=="Resolved – Awaiting Citizen Verification")throw Error("Complaint is not awaiting verification.");
+  if(!["Completely Solved","Partially Solved","Not Solved"].includes(json.outcome))throw Error("Choose a valid feedback outcome.");
   const status=json.outcome==="Completely Solved"?"Closed":"Reopened";
-  const {error:e}=await sb.from("feedback").insert({complaint_id:c.id,user_id:me.id,outcome:json.outcome,note:json.note||""});if(e)throw e;
-  const {error:statusError}=await sb.from("complaints").update({status}).eq("id",c.id);if(statusError)throw statusError;
+  const {error:e}=await sb.from("feedback").insert({complaint_id:c.id,user_id:me.id,outcome:json.outcome,note:String(json.note||"").trim()});if(e)throw e;
+  const {error:statusError}=await sb.from("complaints").update({status,updated_at:new Date().toISOString()}).eq("id",c.id);if(statusError)throw statusError;
   const {error:historyError}=await sb.from("complaint_history").insert({complaint_id:c.id,status,note:json.outcome,actor_id:me.id});if(historyError)throw historyError;return {status};
  }
  if(path==="/api/stats"){const {data,error}=await sb.from("complaints").select("status");if(error)throw error;const counts={};for(const x of data)counts[x.status]=(counts[x.status]||0)+1;return {total:data.length,counts};}
  if(path==="/api/municipal/overview"){
-  const [{data:cs,error},{data:fs},{data:ps}] = await Promise.all([sb.from("complaints").select("*"),sb.from("feedback").select("*,complaints(public_id,title,location_text,department),profiles(full_name)"),sb.from("profiles").select("city").eq("id",(await profile()).id).single()]);if(error)throw error;
+  const [{data:cs,error},{data:fs,error:feedbackError}] = await Promise.all([sb.from("complaints").select("*"),sb.from("feedback").select("*,complaints(public_id,title,location_text,department),profiles(full_name)"),]);if(error)throw error;if(feedbackError)throw feedbackError;await profile();
   const by={};for(const c of cs){const k=c.department||"Unassigned";by[k]??={department:k,total:0,closed:0,pending:0,in_progress:0};by[k].total++;if(c.status==="Closed")by[k].closed++;if(["Submitted","Under Review","Reopened"].includes(c.status))by[k].pending++;if(c.status==="Work in Progress")by[k].in_progress++;}
   const feedback=(fs||[]).map(f=>({outcome:f.outcome,note:f.note,created_at:f.created_at,public_id:f.complaints?.public_id,title:f.complaints?.title,location_text:f.complaints?.location_text,citizen_name:f.profiles?.full_name,department:f.complaints?.department}));
   const totals={};feedback.forEach(f=>totals[f.outcome]=(totals[f.outcome]||0)+1);
@@ -113,7 +130,8 @@ async function api(url,opts={}){
  }
  if(path==="/api/notifications"){const me=await profile(),{data,error}=await sb.from("notifications").select("*").eq("user_id",me.id).order("created_at",{ascending:false}).limit(50);if(error)throw error;return {notifications:(data||[]).map(n=>({...n,read:n.is_read})),unread:(data||[]).filter(n=>!n.is_read).length};}
  if(path==="/api/notifications/read"){const me=await profile();const {error}=await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false);if(error)throw error;return {ok:true};}
- if(path==="/api/preferences"){const me=await profile();const {error}=await sb.from("profiles").update({preferred_language:json.language}).eq("id",me.id);if(error)throw error;return {language:json.language};}
+ if(path==="/api/preferences"){const me=await profile();if(!["en","te","hi"].includes(json.language))throw Error("Unsupported language.");
+  const {error}=await sb.from("profiles").update({preferred_language:json.language}).eq("id",me.id);if(error)throw error;return {language:json.language};}
  if(path==="/api/my-feedback"){const me=await profile(),{data,error}=await sb.from("feedback").select("*,complaints(public_id,title)").eq("user_id",me.id).order("created_at",{ascending:false});if(error)throw error;return {feedback:(data||[]).map(f=>({...f,public_id:f.complaints?.public_id,title:f.complaints?.title}))};}
  if(path==="/api/community/feed"){
   const me=await profile();
