@@ -73,6 +73,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL, city TEXT NOT NULL, address TEXT, approved INTEGER DEFAULT 1, preferred_language TEXT NOT NULL DEFAULT 'en', created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS complaints(id INTEGER PRIMARY KEY, public_id TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, latitude REAL, longitude REAL, location_text TEXT, department TEXT, assignee TEXT, status TEXT NOT NULL DEFAULT 'Submitted', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), filename TEXT NOT NULL, kind TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'original');
+        CREATE TABLE IF NOT EXISTS media_comments(id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media(id), user_id INTEGER NOT NULL REFERENCES users(id), comment TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS media_reactions(id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media(id), user_id INTEGER NOT NULL REFERENCES users(id), outcome TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(media_id,user_id));
         CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), status TEXT NOT NULL, note TEXT, actor_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, complaint_id INTEGER NOT NULL REFERENCES complaints(id), user_id INTEGER NOT NULL REFERENCES users(id), outcome TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), message TEXT NOT NULL, read INTEGER DEFAULT 0, created_at TEXT NOT NULL);
@@ -104,7 +106,7 @@ def pack(c,r):
     d=dict(r)
     citizen=c.execute("SELECT name,city FROM users WHERE id=?",(r["user_id"],)).fetchone()
     d["citizen"]=dict(citizen) if citizen else {}
-    d["media"]=[dict(x) for x in c.execute("SELECT filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
+    d["media"]=[dict(x) for x in c.execute("SELECT id,filename,kind,stage FROM media WHERE complaint_id=?",(r["id"],))]
     d["history"]=[dict(x) for x in c.execute("SELECT status,note,created_at FROM history WHERE complaint_id=? ORDER BY id",(r["id"],))]
     d["feedback"]=[dict(x) for x in c.execute("SELECT outcome,note,created_at FROM feedback WHERE complaint_id=? ORDER BY id",(r["id"],))]
     return d
