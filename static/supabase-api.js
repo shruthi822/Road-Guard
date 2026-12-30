@@ -20,11 +20,12 @@ const triage = (title="",description="") => {
 const profile=async()=>{const {data:{user},error}=await sb.auth.getUser();if(error||!user)throw Error("Please sign in.");const {data,error:e}=await sb.from("profiles").select("*").eq("id",user.id).single();if(e)throw e;if(data.role==="municipal"&&!data.approved)throw Error("Municipal account awaiting administrator approval.");return {id:user.id,name:data.full_name,role:data.role,city:data.city,preferred_language:data.preferred_language,email:data.email};};
 const signed=async path=>{const {data,error}=await sb.storage.from("complaint-proofs").createSignedUrl(path,3600);if(error)throw error;return data.signedUrl;};
 async function packComplaint(row){
- const [{data:owner},{data:media},{data:feedback}] = await Promise.all([
+ const [{data:owner,error:ownerError},{data:media,error:mediaError},{data:feedback,error:feedbackError}] = await Promise.all([
   sb.from("profiles").select("full_name,city").eq("id",row.user_id).maybeSingle(),
   sb.from("complaint_media").select("*").eq("complaint_id",row.id).order("created_at"),
   sb.from("feedback").select("*").eq("complaint_id",row.id).order("created_at")
  ]);
+ if(ownerError)throw ownerError;if(mediaError)throw mediaError;if(feedbackError)throw feedbackError;
  const items=await Promise.all((media||[]).map(async m=>({id:m.id,filename:m.storage_path,stage:m.stage,kind:m.kind,url:await signed(m.storage_path)})));
  return {...row,citizen:{name:owner?.full_name,city:owner?.city},media:items,feedback:feedback||[]};
 }
@@ -41,7 +42,9 @@ async function api(url,opts={}){
    email=match.email;
   }
   const {data,error}=await sb.auth.signInWithPassword({email,password:json.password});
-  if(error)throw error;const p=await profile();return {user:p};
+  if(error)throw error;
+  try{return {user:await profile()};}
+  catch(profileError){await sb.auth.signOut();throw profileError;}
  }
  if(path==="/api/register"){
   const {data,error}=await sb.auth.signUp({email:json.email,password:json.password,options:{data:{full_name:json.name,phone:json.phone,username:json.username,city:json.city,address:json.address,role:json.role}}});
