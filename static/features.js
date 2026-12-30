@@ -17,7 +17,7 @@
     set('[data-view="departments"] span', t.departments);
     set('[data-view="feedback"] .citizen-nav', t.myfeedback);
     set('[data-view="feedback"] .municipal-nav', t.feedback);
-    set('[data-view="notifications"] span', t.notifications);
+    const notificationLabel = $f('[data-view="notifications"] span'); if (notificationLabel && notificationLabel.firstChild) notificationLabel.firstChild.nodeValue = t.notifications + ' ';
     set("#logout", "↪ " + t.signout); set("#headerLogout", "↪ " + t.signout);
     set("#markAllRead", t.markread); set("#feedbackModal h2", t.feedbacktitle);
     set("#reportView h2", t.reporttitle); set("#reportView .section-intro p", t.reporthelp);
