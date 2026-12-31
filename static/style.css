@@ -8,3 +8,42 @@
 #reportForm .form-grid > label { align-content: start; align-self: start; }
 #reportForm .form-grid > label > input,
 #reportForm .form-grid > label > select { align-self: start; }
+
+/* Role-specific visual systems: citizen service portal vs municipal operations console. */
+/* Citizen portal: light, approachable, task-first. */
+body:has(.citizen-nav:not(.hidden)) .sidebar{background:#ffffff;color:#24334b;border-right:1px solid #e6ebf2;box-shadow:4px 0 24px #1b2a4208}
+body:has(.citizen-nav:not(.hidden)) .brand{color:#17243a}
+body:has(.citizen-nav:not(.hidden)) .brand small{color:#8995a7}
+body:has(.citizen-nav:not(.hidden)) .side-label{color:#9aa6b6}
+body:has(.citizen-nav:not(.hidden)) .nav{color:#65738a}
+body:has(.citizen-nav:not(.hidden)) .nav.active,body:has(.citizen-nav:not(.hidden)) .nav:hover{background:#edf4ff;color:#205bd0}
+body:has(.citizen-nav:not(.hidden)) .secure{color:#8995a7;border-color:#e8edf3}
+body:has(.citizen-nav:not(.hidden)) .logout{border-color:#dce4ef;color:#40516b}
+body:has(.citizen-nav:not(.hidden)) .main{padding-top:0}
+body:has(.citizen-nav:not(.hidden)) header{border-bottom-color:#e8edf4}
+body:has(.citizen-nav:not(.hidden)) .welcome{padding:22px 25px;background:linear-gradient(115deg,#eaf2ff,#f7faff);border:1px solid #dce8fb;border-radius:16px}
+body:has(.citizen-nav:not(.hidden)) .welcome h2{color:#172b4d}
+body:has(.citizen-nav:not(.hidden)) .metrics article{border-radius:14px;box-shadow:0 5px 20px #243c6008}
+body:has(.citizen-nav:not(.hidden)) .complaint{border-radius:13px;box-shadow:0 4px 16px #243c6007}
+body:has(.citizen-nav:not(.hidden)) .section-intro{padding:4px 0 5px}
+body:has(.citizen-nav:not(.hidden)) .section-intro h2{color:#172b4d}
+/* Municipal portal: dense, high-contrast operations workspace. */
+body:has(.municipal-nav:not(.hidden)) {background:#eef2f7}
+body:has(.municipal-nav:not(.hidden)) .sidebar{background:#111c30;border-right:1px solid #26364f}
+body:has(.municipal-nav:not(.hidden)) .brandmark{background:#1d5ed8;border-radius:10px}
+body:has(.municipal-nav:not(.hidden)) .side-label{color:#7487a3}
+body:has(.municipal-nav:not(.hidden)) .nav{padding:12px 13px;border-radius:8px;font-size:16px}
+body:has(.municipal-nav:not(.hidden)) .nav.active,body:has(.municipal-nav:not(.hidden)) .nav:hover{background:#203b61;color:#fff}
+body:has(.municipal-nav:not(.hidden)) .main{padding-left:38px;padding-right:38px}
+body:has(.municipal-nav:not(.hidden)) header{height:78px;margin-bottom:27px;border-bottom-color:#dce3ec}
+body:has(.municipal-nav:not(.hidden)) .section-intro{background:#fff;border:1px solid #dfe6ef;border-left:4px solid #2563eb;border-radius:12px;padding:18px 21px;margin:10px 0 22px}
+body:has(.municipal-nav:not(.hidden)) .section-intro h2{font-size:23px;color:#15243b}
+body:has(.municipal-nav:not(.hidden)) .metrics{gap:12px;margin-bottom:25px}
+body:has(.municipal-nav:not(.hidden)) .metrics article{border-radius:10px;border-top:3px solid #2d6cdf;padding:16px 18px;box-shadow:0 3px 12px #1d355508}
+body:has(.municipal-nav:not(.hidden)) .metrics b{font-size:27px}
+body:has(.municipal-nav:not(.hidden)) .complaint,body:has(.municipal-nav:not(.hidden)) .department-card,body:has(.municipal-nav:not(.hidden)) .notification-item{border-radius:10px;box-shadow:0 2px 10px #1b2a4208}
+body:has(.municipal-nav:not(.hidden)) .case-card{border-left:3px solid #b8c8df}
+body:has(.municipal-nav:not(.hidden)) .case-card:has(.badge.Critical){border-left-color:#d94a45}
+body:has(.municipal-nav:not(.hidden)) .filters input,body:has(.municipal-nav:not(.hidden)) .filters select{background:#fff;border-color:#d5deea}
+@media(max-width:900px){body:has(.municipal-nav:not(.hidden)) .main{padding-left:22px;padding-right:22px}}
+@media(max-width:560px){body:has(.municipal-nav:not(.hidden)) .main{padding-left:14px;padding-right:14px}body:has(.citizen-nav:not(.hidden)) .welcome{padding:17px}}
