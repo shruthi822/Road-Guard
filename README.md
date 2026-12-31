@@ -2,7 +2,7 @@
 
 RoadGuard is a static web frontend for civic complaint reporting, municipal repair evidence, citizen verification, and city-scoped community updates.
 
-## Architecture
+## Architecture--
 
 - Frontend: vanilla HTML, CSS, and JavaScript in `static/`.
 - Authentication, database, row-level security, and private evidence storage: Supabase.
