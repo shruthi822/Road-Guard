@@ -2,9 +2,9 @@
   const $f = (s) => document.querySelector(s);
   const escf = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const dict = {
-    en:{overview:"Overview",report:"Report an issue",mine:"My complaints",all:"All complaints",departments:"Department work",feedback:"Citizen feedback",myfeedback:"My feedback",community:"Community feed",notifications:"Notifications",signout:"Sign out",newreport:"New report",reporttitle:"Report a civic issue",reporthelp:"Share clear details so the right municipal team can respond.",feedbacktitle:"How was the repair?",markread:"Mark all as read",submitfeedback:"Submit feedback",comments:"Comments",solved:"Completely solved",partial:"Partially solved",not:"Not solved"},
-    te:{overview:"అవలోకనం",report:"సమస్యను నివేదించండి",mine:"నా ఫిర్యాదులు",all:"అన్ని ఫిర్యాదులు",departments:"శాఖల పనులు",feedback:"పౌరుల అభిప్రాయాలు",myfeedback:"నా అభిప్రాయం",community:"కమ్యూనిటీ ఫీడ్",notifications:"నోటిఫికేషన్లు",signout:"సైన్ అవుట్",newreport:"కొత్త ఫిర్యాదు",reporttitle:"పౌర సమస్యను నివేదించండి",reporthelp:"సంబంధిత మున్సిపల్ శాఖ స్పందించేందుకు వివరాలు ఇవ్వండి.",feedbacktitle:"పరిష్కారం ఎలా ఉంది?",markread:"అన్నీ చదివినట్లు గుర్తించండి",submitfeedback:"అభిప్రాయం పంపండి",comments:"వ్యాఖ్యలు",solved:"పూర్తిగా పరిష్కరించబడింది",partial:"పాక్షికంగా పరిష్కరించబడింది",not:"పరిష్కారం కాలేదు"},
-    hi:{overview:"अवलोकन",report:"समस्या दर्ज करें",mine:"मेरी शिकायतें",all:"सभी शिकायतें",departments:"विभागीय कार्य",feedback:"नागरिक प्रतिक्रिया",myfeedback:"मेरी प्रतिक्रिया",community:"सामुदायिक फ़ीड",notifications:"सूचनाएँ",signout:"साइन आउट",newreport:"नई शिकायत",reporttitle:"नागरिक समस्या दर्ज करें",reporthelp:"संबंधित नगर निगम विभाग को कार्रवाई करने के लिए विवरण दें।",feedbacktitle:"मरम्मत कैसी रही?",markread:"सभी को पढ़ा हुआ मानें",submitfeedback:"प्रतिक्रिया भेजें",comments:"टिप्पणियाँ",solved:"पूरी तरह हल",partial:"आंशिक रूप से हल",not:"हल नहीं हुआ"}
+    en:{overview:"Overview",report:"Report an issue",mine:"My complaints",all:"All complaints",departments:"Department work",feedback:"Citizen feedback",myfeedback:"My feedback",notifications:"Notifications",signout:"Sign out",newreport:"New report",reporttitle:"Report a civic issue",reporthelp:"Share clear details so the right municipal team can respond.",feedbacktitle:"How was the repair?",markread:"Mark all as read",submitfeedback:"Submit feedback",comments:"Comments",solved:"Completely solved",partial:"Partially solved",not:"Not solved"},
+    te:{overview:"అవలోకనం",report:"సమస్యను నివేదించండి",mine:"నా ఫిర్యాదులు",all:"అన్ని ఫిర్యాదులు",departments:"శాఖల పనులు",feedback:"పౌరుల అభిప్రాయాలు",myfeedback:"నా అభిప్రాయం",notifications:"నోటిఫికేషన్లు",signout:"సైన్ అవుట్",newreport:"కొత్త ఫిర్యాదు",reporttitle:"పౌర సమస్యను నివేదించండి",reporthelp:"సంబంధిత మున్సిపల్ శాఖ స్పందించేందుకు వివరాలు ఇవ్వండి.",feedbacktitle:"పరిష్కారం ఎలా ఉంది?",markread:"అన్నీ చదివినట్లు గుర్తించండి",submitfeedback:"అభిప్రాయం పంపండి",comments:"వ్యాఖ్యలు",solved:"పూర్తిగా పరిష్కరించబడింది",partial:"పాక్షికంగా పరిష్కరించబడింది",not:"పరిష్కారం కాలేదు"},
+    hi:{overview:"अवलोकन",report:"समस्या दर्ज करें",mine:"मेरी शिकायतें",all:"सभी शिकायतें",departments:"विभागीय कार्य",feedback:"नागरिक प्रतिक्रिया",myfeedback:"मेरी प्रतिक्रिया",notifications:"सूचनाएँ",signout:"साइन आउट",newreport:"नई शिकायत",reporttitle:"नागरिक समस्या दर्ज करें",reporthelp:"संबंधित नगर निगम विभाग को कार्रवाई करने के लिए विवरण दें।",feedbacktitle:"मरम्मत कैसी रही?",markread:"सभी को पढ़ा हुआ मानें",submitfeedback:"प्रतिक्रिया भेजें",comments:"टिप्पणियाँ",solved:"पूरी तरह हल",partial:"आंशिक रूप से हल",not:"हल नहीं हुआ"}
   };
   window.roadGuardApplyLanguage = function(lang) {
     const t = dict[lang] || dict.en;
@@ -15,15 +15,14 @@
     set('[data-view="complaints"] .citizen-nav', t.mine);
     set('[data-view="complaints"] .municipal-nav', t.all);
     set('[data-view="departments"] span', t.departments);
-    set('[data-view="community"] span', t.community);
     set('[data-view="feedback"] .citizen-nav', t.myfeedback);
     set('[data-view="feedback"] .municipal-nav', t.feedback);
     const notificationLabel = $f('[data-view="notifications"] span'); if (notificationLabel && notificationLabel.firstChild) notificationLabel.firstChild.nodeValue = t.notifications + ' ';
     set("#logout", "↪ " + t.signout); set("#headerLogout", "↪ " + t.signout);
     set("#markAllRead", t.markread); set("#feedbackModal h2", t.feedbacktitle);
     set("#reportView h2", t.reporttitle); set("#reportView .section-intro p", t.reporthelp);
-    const active = ["dashboard","report","complaints","departments","community","feedback","notifications"].find(v => !$f("#"+v+"View").classList.contains("hidden"));
-    const titles = {dashboard:t.overview,report:t.report,complaints:me?.role==="municipal"?t.all:t.mine,departments:t.departments,community:t.community,feedback:me?.role==="municipal"?t.feedback:t.myfeedback,notifications:t.notifications};
+    const active = ["dashboard","report","complaints","departments","feedback","notifications"].find(v => !$f("#"+v+"View").classList.contains("hidden"));
+    const titles = {dashboard:t.overview,report:t.report,complaints:me?.role==="municipal"?t.all:t.mine,departments:t.departments,feedback:me?.role==="municipal"?t.feedback:t.myfeedback,notifications:t.notifications};
     if (active) set("#pageTitle", titles[active]);
   };
   async function loadNotifications() {
