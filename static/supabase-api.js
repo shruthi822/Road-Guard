@@ -130,7 +130,19 @@ async function api(url,opts={}){
  if(path==="/api/notifications/read"){const me=await profile();const {error}=await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false);if(error)throw error;return {ok:true};}
  if(path==="/api/preferences"){const me=await profile();if(!["en","te","hi"].includes(json.language))throw Error("Unsupported language.");
   const {error}=await sb.from("profiles").update({preferred_language:json.language}).eq("id",me.id);if(error)throw error;return {language:json.language};}
- if(path==="/api/my-feedback"){const me=await profile(),{data,error}=await sb.from("feedback").select("*,complaints(public_id,title)").eq("user_id",me.id).order("created_at",{ascending:false});if(error)throw error;return {feedback:(data||[]).map(f=>({...f,public_id:f.complaints?.public_id,title:f.complaints?.title}))};}
+ if(path==="/api/my-feedback"){
+  const me=await profile();
+  const [{data:submitted,error:feedbackError},{data:cases,error:caseError}]=await Promise.all([
+   sb.from("feedback").select("*,complaints(public_id,title,description,location_text,status)").eq("user_id",me.id).order("created_at",{ascending:false}),
+   sb.from("complaints").select("id,public_id,title,description,location_text,status,updated_at").eq("user_id",me.id).eq("status","Resolved – Awaiting Citizen Verification").order("updated_at",{ascending:false})
+  ]);
+  if(feedbackError)throw feedbackError;if(caseError)throw caseError;
+  const ids=(cases||[]).map(c=>c.id);
+  const {data:media,error:mediaError}=ids.length?await sb.from("complaint_media").select("id,complaint_id,storage_path,kind,stage,created_at").in("complaint_id",ids).in("stage",["before","after"]).order("created_at"):{data:[],error:null};
+  if(mediaError)throw mediaError;
+  const pending=await Promise.all((cases||[]).map(async c=>({...c,media:await Promise.all((media||[]).filter(m=>m.complaint_id===c.id).map(async m=>({id:m.id,kind:m.kind,stage:m.stage,url:await signed(m.storage_path)})))})));
+  return {feedback:(submitted||[]).map(f=>({...f,public_id:f.complaints?.public_id,title:f.complaints?.title,description:f.complaints?.description,location_text:f.complaints?.location_text})),pending};
+ }
  if(path==="/api/community/feed"){
   const me=await profile();
   const {data:rows,error}=await sb.from("complaints").select("*").order("updated_at",{ascending:false}).limit(100);
