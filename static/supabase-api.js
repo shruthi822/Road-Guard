@@ -17,7 +17,7 @@ const triage = (title="",description="") => {
   const category=(terms.find(x=>x[1].test(s))||["Other civic issues"])[0];
   return {category,department:departments[category]};
 };
-const profile=async()=>{const {data:{user},error}=await sb.auth.getUser();if(error||!user)throw Error("Please sign in.");const {data,error:e}=await sb.from("profiles").select("*").eq("id",user.id).single();if(e)throw e;if(data.role==="municipal"&&!data.approved)throw Error("Municipal account awaiting administrator approval.");return {id:user.id,name:data.full_name,role:data.role,city:data.city,preferred_language:data.preferred_language,email:data.email};};
+const profile=async()=>{const {data:{user},error}=await sb.auth.getUser();if(error||!user)throw Error("Please sign in.");const {data,error:e}=await sb.from("profiles").select("*").eq("id",user.id).single();if(e)throw e;return {id:user.id,name:data.full_name,role:data.role,city:data.city,preferred_language:data.preferred_language,email:data.email};};
 const signed=async path=>{const {data,error}=await sb.storage.from("complaint-proofs").createSignedUrl(path,3600);if(error)throw error;return data.signedUrl;};
 async function packComplaint(row){
  const [{data:owner,error:ownerError},{data:media,error:mediaError},{data:feedback,error:feedbackError}] = await Promise.all([
