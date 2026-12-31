@@ -36,10 +36,10 @@ async function api(url,opts={}){
   const identity=String(json.identity||"").trim();
   let email=identity;
   if(!identity.includes("@")){
-   const {data:match,error:lookupError}=await sb.from("profiles").select("email").ilike("username",identity).maybeSingle();
+   const {data:matchedEmail,error:lookupError}=await sb.rpc("lookup_login_email",{input_username:identity});
    if(lookupError)throw lookupError;
-   if(!match?.email)throw Error("No account found for that username.");
-   email=match.email;
+   if(!matchedEmail)throw Error("No account found for that username.");
+   email=matchedEmail;
   }
   const {data,error}=await sb.auth.signInWithPassword({email,password:json.password});
   if(error)throw error;
