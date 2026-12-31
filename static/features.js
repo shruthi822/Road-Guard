@@ -41,13 +41,34 @@
   }
   async function loadCitizenFeedback() {
     try {
-      const data = await api("/api/my-feedback"), rows = data.feedback || [];
+      const data = await api("/api/my-feedback"), rows = data.feedback || [], pending = data.pending || [];
       $f("#feedbackSummary").innerHTML = "";
-      $f("#feedbackList").innerHTML = rows.length ? rows.map(item =>
+      const mediaHtml = m => m.kind === "video"
+        ? '<video class="community-media" controls preload="metadata" src="'+escf(m.url)+'"></video>'
+        : '<img class="community-media" loading="lazy" src="'+escf(m.url)+'" alt="'+(m.stage==="after"?"Municipal after-repair proof":"Before-repair evidence")+'">';
+      const pendingHtml = pending.map(item => {
+        const before=(item.media||[]).filter(m=>m.stage==="before"), after=(item.media||[]).filter(m=>m.stage==="after");
+        return '<article class="community-post"><div class="community-post-head"><div><b>Municipal Corporation · Repair proof submitted</b><small>'+escf(item.public_id)+' · '+new Date(item.updated_at).toLocaleString()+'</small></div><span class="badge">Awaiting your review</span></div><h3>'+escf(item.title)+'</h3><p>'+escf(item.description||"")+'</p><div class="proof-media-grid">'+before.map(m=>'<div><small>Before repair</small>'+mediaHtml(m)+'</div>').join("")+after.map(m=>'<div><small>After repair</small>'+mediaHtml(m)+'</div>').join("")+'</div><form class="my-feedback-form" data-public-id="'+escf(item.public_id)+'"><label>Was the issue resolved?<select name="outcome" required><option value="Completely Solved">Completely solved</option><option value="Partially Solved">Partially solved</option><option value="Not Solved">Not solved</option></select></label><label>Your comment / feedback<textarea name="note" rows="3" maxlength="1000" placeholder="Describe whether the repair is satisfactory or what remains unresolved"></textarea></label><button class="primary">Submit feedback</button></form></article>';
+      }).join("");
+      const submittedHtml = rows.map(item =>
         '<article class="complaint"><div><h4>'+escf(item.title)+' · '+escf(item.public_id)+'</h4><p>'+escf(item.note || "No additional comment")+'</p></div><div class="case-actions"><span class="badge">'+escf(item.outcome)+'</span><small>'+new Date(item.created_at).toLocaleString()+'</small></div></article>'
-      ).join("") : '<div class="empty">No feedback submitted yet. Verify completed repairs from My complaints.</div>';
+      ).join("");
+      $f("#feedbackList").innerHTML = pendingHtml + submittedHtml || '<div class="empty">No municipal repair proofs or feedback yet. When the municipal team uploads resolution proof for your complaint, it will appear here for review.</div>';
     } catch (e) { toast(e.message); }
   }
+  $f("#feedbackList").addEventListener("submit", async event => {
+    const form=event.target.closest(".my-feedback-form");
+    if(!form)return;
+    event.preventDefault();
+    const values=new FormData(form),id=form.dataset.publicId;
+    const button=form.querySelector("button");button.disabled=true;
+    try {
+      await api("/api/complaints/"+id+"/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({outcome:values.get("outcome"),note:values.get("note")})});
+      toast("Your repair feedback was submitted.");
+      await loadCitizenFeedback();
+      await refresh();
+    } catch(e) { toast(e.message);button.disabled=false; }
+  });
   function openFeedback(id) {
     const item = complaints.find(c => c.public_id === id); if (!item) return;
     $f("#citizenFeedbackForm").elements.public_id.value = id;
