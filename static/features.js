@@ -69,6 +69,10 @@
       await refresh();
     } catch(e) { toast(e.message);button.disabled=false; }
   });
+  const feedbackViewObserver = new MutationObserver(() => {
+    if (me?.role === "citizen" && !$f("#feedbackView").classList.contains("hidden")) loadCitizenFeedback();
+  });
+  feedbackViewObserver.observe($f("#feedbackView"), {attributes:true,attributeFilter:["class"]});
   function openFeedback(id) {
     const item = complaints.find(c => c.public_id === id); if (!item) return;
     $f("#citizenFeedbackForm").elements.public_id.value = id;
